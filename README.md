@@ -20,6 +20,12 @@ A Windows system tray utility for managing display refresh rates and audio outpu
 | `Ctrl + Alt + F12` | Set display to max refresh rate |
 | `Ctrl + Alt + F11` | Toggle between primary/external display + switch audio |
 
+## Controller Shortcuts
+
+| Shortcut | Action |
+|----------|--------|
+| `Back + Start` (Xbox / XInput) | Toggle between primary/external display + switch audio |
+
 ## Installation
 
 1. Download the latest release

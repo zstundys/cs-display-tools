@@ -9,11 +9,14 @@ public partial class App : System.Windows.Application
 {
     private TrayService? _trayService;
     private HotkeyService? _hotkeyService;
+    private GamepadService? _gamepadService;
     private DisplayService? _displayService;
     private AudioService? _audioService;
     private SettingsService? _settingsService;
     private MainWindow? _mainWindow;  // Created on-demand, destroyed when closed
     private int _lastKnownHz;
+    private int _toggleSequence;
+    private volatile bool _isTogglingDisplay;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -47,21 +50,29 @@ public partial class App : System.Windows.Application
             // Listen for display changes (resolution, Hz changes from Windows or other apps)
             _hotkeyService.OnDisplayChanged = OnDisplayChanged;
 
+            // Xbox / XInput: Back+Start toggles display + audio
+            _gamepadService = new GamepadService();
+            _gamepadService.OnBackStartPressed = () => Dispatcher.Invoke(ToggleDisplay);
+
             // Initialize tray (window created on-demand to save GPU memory)
             _trayService = new TrayService();
             _trayService.AddMenuItem("Open Settings", ShowSettings);
             _trayService.AddSeparator();
-            _trayService.AddMenuItem(() => $"Set Max Refresh Rate ({GetShortcutString(_settingsService.SetMaxRefreshShortcutModifiers, _settingsService.SetMaxRefreshShortcutKey)})", OnSetMaxRefreshRate);
-            _trayService.AddMenuItem(() => $"Toggle Display+Audio ({GetShortcutString(_settingsService.ToggleDisplayShortcutModifiers, _settingsService.ToggleDisplayShortcutKey)})", OnToggleDisplay);
+            _trayService.AddMenuItem(() => $"Set Preferred Refresh Rate ({GetShortcutString(_settingsService.SetMaxRefreshShortcutModifiers, _settingsService.SetMaxRefreshShortcutKey)})", ApplyPreferredRefreshRate);
+            _trayService.AddMenuItem(() => $"Toggle Display+Audio ({GetShortcutString(_settingsService.ToggleDisplayShortcutModifiers, _settingsService.ToggleDisplayShortcutKey)})", ToggleDisplay);
             _trayService.AddSeparator();
             _trayService.AddMenuItem("Exit", () => Shutdown());
             
-            // Set max refresh rate on startup only if not already at max
+            // Cache detected refresh rates for the current display
+            CacheCurrentDisplayRefreshRates();
+
+            // Apply preferred refresh rate on startup only if not already at target
+            int preferredHz = _settingsService.GetPreferredHz(_displayService.GetCurrentMode());
             int currentHz = _displayService.GetCurrentRefreshRate();
-            int maxHz = _displayService.GetMaxRefreshRate();
-            if (currentHz != maxHz)
+            int targetHz = _displayService.GetTargetRefreshRate(null, preferredHz);
+            if (targetHz > 0 && currentHz != targetHz)
             {
-                _displayService.SetMaxRefreshRate();
+                _displayService.SetPreferredRefreshRate(null, preferredHz);
                 currentHz = _displayService.GetCurrentRefreshRate();
             }
             
@@ -88,12 +99,12 @@ public partial class App : System.Windows.Application
         _hotkeyService.RegisterHotkey(HotkeyId.SetMaxRefresh, 
             _settingsService.SetMaxRefreshShortcutModifiers, 
             _settingsService.SetMaxRefreshShortcutKey, 
-            OnSetMaxRefreshRate);
+            ApplyPreferredRefreshRate);
 
         _hotkeyService.RegisterHotkey(HotkeyId.ToggleDisplay, 
             _settingsService.ToggleDisplayShortcutModifiers, 
             _settingsService.ToggleDisplayShortcutKey, 
-            OnToggleDisplay);
+            ToggleDisplay);
             
         // Update tray menu if it exists (to show new shortcuts in tooltips/items)
         _trayService?.RefreshContextMenu();
@@ -135,6 +146,7 @@ public partial class App : System.Windows.Application
 
     private void ShowSettings()
     {
+        bool created = false;
         // Create window on-demand if it doesn't exist or was closed
         if (_mainWindow == null || !_mainWindow.IsLoaded)
         {
@@ -143,17 +155,35 @@ public partial class App : System.Windows.Application
             
             // Watch for system theme changes on this window
             SystemThemeWatcher.Watch(_mainWindow);
+            created = true;
         }
         
-        _mainWindow.UpdateStatus();
+        if (!created)
+        {
+            _mainWindow.RefreshDisplayInfo();
+        }
         _mainWindow.Show();
         _mainWindow.Activate();
     }
 
-    private void OnSetMaxRefreshRate()
+    public void ApplyPreferredRefreshRate()
     {
-        _displayService?.SetMaxRefreshRate();
+        if (_displayService == null || _settingsService == null) return;
+
+        var mode = _displayService.GetCurrentMode();
+        int preferredHz = _settingsService.GetPreferredHz(mode);
+        _displayService.SetPreferredRefreshRate(null, preferredHz);
         UpdateTrayIcon();
+        _mainWindow?.UpdateStatus();
+    }
+
+    public void CacheCurrentDisplayRefreshRates(DisplayMode? mode = null)
+    {
+        if (_displayService == null || _settingsService == null) return;
+
+        var targetMode = mode ?? _displayService.GetCurrentMode();
+        var rates = _displayService.GetAvailableRefreshRates();
+        _settingsService.UpdateAvailableHz(targetMode, rates);
     }
 
     private void UpdateTrayIcon()
@@ -180,6 +210,12 @@ public partial class App : System.Windows.Application
                 {
                     if (_displayService == null || _trayService == null) return;
 
+                    // Don't cache rates mid-toggle while Windows is still switching displays
+                    if (!_isTogglingDisplay)
+                    {
+                        CacheCurrentDisplayRefreshRates();
+                    }
+
                     int currentHz = _displayService.GetCurrentRefreshRate();
                     if (currentHz > 0)
                     {
@@ -189,6 +225,11 @@ public partial class App : System.Windows.Application
                     
                     // Refresh context menu to fix DPI scaling after display switch
                     _trayService.RefreshContextMenu();
+
+                    if (_mainWindow != null && _mainWindow.IsLoaded && !_isTogglingDisplay)
+                    {
+                        _mainWindow.RefreshDisplayInfo();
+                    }
                 });
             }
             catch (Exception ex)
@@ -198,39 +239,70 @@ public partial class App : System.Windows.Application
         });
     }
 
-    private void OnToggleDisplay()
+    public void ToggleDisplay()
     {
         if (_displayService == null || _audioService == null || _settingsService == null) return;
 
+        int toggleSeq = Interlocked.Increment(ref _toggleSequence);
+        _isTogglingDisplay = true;
+
         bool switchingToExternal = _displayService.IsPrimaryDisplayOnly();
+        var targetMode = switchingToExternal ? DisplayMode.Secondary : DisplayMode.Primary;
+
         _displayService.TogglePrimarySecondaryDisplay();
         _audioService.SetCurrentDisplayMode(switchingToExternal);
-        _audioService.SetDefaultAudioForMode(switchingToExternal);
 
-        // Set max refresh rate after display switch (with delay for display to settle)
-        // Use configured max Hz for each display mode (0 = no limit)
-        int maxHz = switchingToExternal ? _settingsService.ExternalMaxHz : _settingsService.PrimaryMaxHz;
+        // Update mode indicator immediately if settings window is open
+        _mainWindow?.UpdateStatus();
+
+        // Run audio switch in background to avoid blocking UI thread
+        Task.Run(() => _audioService.SetDefaultAudioForMode(switchingToExternal));
+
+        // Cache available rates and apply preferred refresh rate after display switch settles
         Task.Run(async () =>
         {
-            await Task.Delay(3000);  // Wait for display switch to complete
-            _displayService.SetMaxRefreshRate(null, maxHz);
-            
-            // Wait a bit more for the Hz change to apply, then update icon
-            await Task.Delay(1000);
-            Dispatcher.Invoke(() =>
+            try
             {
-                int currentHz = _displayService.GetCurrentRefreshRate();
-                if (currentHz > 0)
+                await Task.Delay(3000);  // Wait for display switch to complete
+                if (toggleSeq != _toggleSequence) return;
+
+                CacheCurrentDisplayRefreshRates(targetMode);
+
+                int preferredHz = _settingsService.GetPreferredHz(targetMode);
+                _displayService.SetPreferredRefreshRate(null, preferredHz);
+                
+                // Wait a bit more for the Hz change to apply, then update tray and UI
+                await Task.Delay(1000);
+                if (toggleSeq != _toggleSequence) return;
+
+                Dispatcher.Invoke(() =>
                 {
-                    _lastKnownHz = currentHz;
-                    _trayService?.UpdateRefreshRate(currentHz);
+                    int currentHz = _displayService.GetCurrentRefreshRate();
+                    if (currentHz > 0)
+                    {
+                        _lastKnownHz = currentHz;
+                        _trayService?.UpdateRefreshRate(currentHz);
+                    }
+
+                    if (_mainWindow != null && _mainWindow.IsLoaded)
+                    {
+                        _mainWindow.RefreshDisplayInfo();
+                    }
+                });
+            }
+            finally
+            {
+                if (toggleSeq == _toggleSequence)
+                {
+                    _isTogglingDisplay = false;
                 }
-            });
+            }
         });
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _gamepadService?.Dispose();
         _hotkeyService?.Dispose();
         _trayService?.Dispose();
         _audioService?.Shutdown();

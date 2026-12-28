@@ -6,21 +6,32 @@ namespace DisplayRefreshRate.Services;
 
 public class SettingsService
 {
+    private readonly object _lock = new();
     private string _configPath = string.Empty;
     private bool _loaded = false;
 
     public string PrimaryDevice { get; set; } = string.Empty;
     public string SecondaryDevice { get; set; } = string.Empty;
-    
+
     /// <summary>
-    /// Max refresh rate for primary display (0 = no limit).
+    /// Preferred refresh rate for primary display (0 = Auto / highest available).
     /// </summary>
     public int PrimaryMaxHz { get; set; } = 0;
-    
+
     /// <summary>
-    /// Max refresh rate for external display (0 = no limit). Default 119Hz for 12-bit HDR color support.
+    /// Preferred refresh rate for external display (0 = Auto / highest available). Default 119Hz for 12-bit HDR color support.
     /// </summary>
     public int ExternalMaxHz { get; set; } = 119;
+
+    /// <summary>
+    /// Cached supported refresh rates detected on the primary display (descending order).
+    /// </summary>
+    public List<int> PrimaryAvailableHz { get; set; } = new();
+
+    /// <summary>
+    /// Cached supported refresh rates detected on the external display (descending order).
+    /// </summary>
+    public List<int> ExternalAvailableHz { get; set; } = new();
 
     // Default shortcuts (defined out-of-the-box)
     public Key SetMaxRefreshShortcutKey { get; set; } = Key.F12;
@@ -34,46 +45,88 @@ public class SettingsService
         _configPath = GetConfigPath();
     }
 
+    public int GetPreferredHz(DisplayMode mode) =>
+        mode == DisplayMode.Secondary ? ExternalMaxHz : PrimaryMaxHz;
+
+    public List<int> GetAvailableHz(DisplayMode mode) =>
+        mode == DisplayMode.Secondary ? new List<int>(ExternalAvailableHz) : new List<int>(PrimaryAvailableHz);
+
+    /// <summary>
+    /// Updates the cached refresh rates for the given display mode and saves if changed.
+    /// </summary>
+    public bool UpdateAvailableHz(DisplayMode mode, IEnumerable<int> rates)
+    {
+        var normalized = rates
+            .Where(hz => hz > 1)
+            .Distinct()
+            .OrderByDescending(hz => hz)
+            .ToList();
+
+        if (normalized.Count == 0)
+            return false;
+
+        List<int> existing = mode == DisplayMode.Secondary ? ExternalAvailableHz : PrimaryAvailableHz;
+        if (existing.SequenceEqual(normalized))
+            return false;
+
+        if (mode == DisplayMode.Secondary)
+            ExternalAvailableHz = normalized;
+        else
+            PrimaryAvailableHz = normalized;
+
+        Save();
+        return true;
+    }
+
     /// <summary>
     /// Loads settings from the INI file.
     /// </summary>
     public void Load()
     {
-        if (_loaded) return;
-
-        char[] buffer = new char[256];
-
-        NativeMethods.GetPrivateProfileStringW("Audio", "Primary", "", buffer, (uint)buffer.Length, _configPath);
-        PrimaryDevice = new string(buffer).TrimEnd('\0');
-
-        NativeMethods.GetPrivateProfileStringW("Audio", "Secondary", "", buffer, (uint)buffer.Length, _configPath);
-        SecondaryDevice = new string(buffer).TrimEnd('\0');
-
-        NativeMethods.GetPrivateProfileStringW("Display", "PrimaryMaxHz", "0", buffer, (uint)buffer.Length, _configPath);
-        string primaryMaxHzStr = new string(buffer).TrimEnd('\0');
-        if (int.TryParse(primaryMaxHzStr, out int primaryMaxHz) && primaryMaxHz >= 0)
+        lock (_lock)
         {
-            PrimaryMaxHz = primaryMaxHz;
+            if (_loaded) return;
+
+            char[] buffer = new char[512];
+
+            NativeMethods.GetPrivateProfileStringW("Audio", "Primary", "", buffer, (uint)buffer.Length, _configPath);
+            PrimaryDevice = new string(buffer).TrimEnd('\0');
+
+            NativeMethods.GetPrivateProfileStringW("Audio", "Secondary", "", buffer, (uint)buffer.Length, _configPath);
+            SecondaryDevice = new string(buffer).TrimEnd('\0');
+
+            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryMaxHz", "0", buffer, (uint)buffer.Length, _configPath);
+            string primaryMaxHzStr = new string(buffer).TrimEnd('\0');
+            if (int.TryParse(primaryMaxHzStr, out int primaryMaxHz) && primaryMaxHz >= 0)
+            {
+                PrimaryMaxHz = primaryMaxHz;
+            }
+
+            NativeMethods.GetPrivateProfileStringW("Display", "ExternalMaxHz", "119", buffer, (uint)buffer.Length, _configPath);
+            string externalMaxHzStr = new string(buffer).TrimEnd('\0');
+            if (int.TryParse(externalMaxHzStr, out int externalMaxHz) && externalMaxHz >= 0)
+            {
+                ExternalMaxHz = externalMaxHz;
+            }
+
+            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryAvailableHz", "", buffer, (uint)buffer.Length, _configPath);
+            PrimaryAvailableHz = ParseHzList(new string(buffer).TrimEnd('\0'));
+
+            NativeMethods.GetPrivateProfileStringW("Display", "ExternalAvailableHz", "", buffer, (uint)buffer.Length, _configPath);
+            ExternalAvailableHz = ParseHzList(new string(buffer).TrimEnd('\0'));
+
+            // Load Shortcuts
+            LoadShortcut("SetMaxRefresh", k => SetMaxRefreshShortcutKey = k, m => SetMaxRefreshShortcutModifiers = m);
+            LoadShortcut("ToggleDisplay", k => ToggleDisplayShortcutKey = k, m => ToggleDisplayShortcutModifiers = m);
+
+            _loaded = true;
         }
-
-        NativeMethods.GetPrivateProfileStringW("Display", "ExternalMaxHz", "119", buffer, (uint)buffer.Length, _configPath);
-        string externalMaxHzStr = new string(buffer).TrimEnd('\0');
-        if (int.TryParse(externalMaxHzStr, out int externalMaxHz) && externalMaxHz >= 0)
-        {
-            ExternalMaxHz = externalMaxHz;
-        }
-
-        // Load Shortcuts
-        LoadShortcut("SetMaxRefresh", k => SetMaxRefreshShortcutKey = k, m => SetMaxRefreshShortcutModifiers = m);
-        LoadShortcut("ToggleDisplay", k => ToggleDisplayShortcutKey = k, m => ToggleDisplayShortcutModifiers = m);
-
-        _loaded = true;
     }
 
     private void LoadShortcut(string prefix, Action<Key> setKey, Action<ModifierKeys> setModifiers)
     {
         char[] buffer = new char[256];
-        
+
         NativeMethods.GetPrivateProfileStringW("Shortcuts", $"{prefix}Key", "", buffer, (uint)buffer.Length, _configPath);
         string keyStr = new string(buffer).TrimEnd('\0');
         if (!string.IsNullOrEmpty(keyStr) && Enum.TryParse<Key>(keyStr, out var key))
@@ -94,17 +147,36 @@ public class SettingsService
     /// </summary>
     public void Save()
     {
-        NativeMethods.WritePrivateProfileStringW("Audio", "Primary", PrimaryDevice, _configPath);
-        NativeMethods.WritePrivateProfileStringW("Audio", "Secondary", SecondaryDevice, _configPath);
-        NativeMethods.WritePrivateProfileStringW("Display", "PrimaryMaxHz", PrimaryMaxHz.ToString(), _configPath);
-        NativeMethods.WritePrivateProfileStringW("Display", "ExternalMaxHz", ExternalMaxHz.ToString(), _configPath);
+        lock (_lock)
+        {
+            NativeMethods.WritePrivateProfileStringW("Audio", "Primary", PrimaryDevice, _configPath);
+            NativeMethods.WritePrivateProfileStringW("Audio", "Secondary", SecondaryDevice, _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "PrimaryMaxHz", PrimaryMaxHz.ToString(), _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "ExternalMaxHz", ExternalMaxHz.ToString(), _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "PrimaryAvailableHz", string.Join(",", PrimaryAvailableHz), _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "ExternalAvailableHz", string.Join(",", ExternalAvailableHz), _configPath);
 
-        // Save Shortcuts
-        NativeMethods.WritePrivateProfileStringW("Shortcuts", "SetMaxRefreshKey", SetMaxRefreshShortcutKey.ToString(), _configPath);
-        NativeMethods.WritePrivateProfileStringW("Shortcuts", "SetMaxRefreshModifiers", SetMaxRefreshShortcutModifiers.ToString(), _configPath);
+            // Save Shortcuts
+            NativeMethods.WritePrivateProfileStringW("Shortcuts", "SetMaxRefreshKey", SetMaxRefreshShortcutKey.ToString(), _configPath);
+            NativeMethods.WritePrivateProfileStringW("Shortcuts", "SetMaxRefreshModifiers", SetMaxRefreshShortcutModifiers.ToString(), _configPath);
 
-        NativeMethods.WritePrivateProfileStringW("Shortcuts", "ToggleDisplayKey", ToggleDisplayShortcutKey.ToString(), _configPath);
-        NativeMethods.WritePrivateProfileStringW("Shortcuts", "ToggleDisplayModifiers", ToggleDisplayShortcutModifiers.ToString(), _configPath);
+            NativeMethods.WritePrivateProfileStringW("Shortcuts", "ToggleDisplayKey", ToggleDisplayShortcutKey.ToString(), _configPath);
+            NativeMethods.WritePrivateProfileStringW("Shortcuts", "ToggleDisplayModifiers", ToggleDisplayShortcutModifiers.ToString(), _configPath);
+        }
+    }
+
+    private static List<int> ParseHzList(string csv)
+    {
+        if (string.IsNullOrWhiteSpace(csv))
+            return new List<int>();
+
+        return csv
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(part => int.TryParse(part, out int hz) ? hz : 0)
+            .Where(hz => hz > 1)
+            .Distinct()
+            .OrderByDescending(hz => hz)
+            .ToList();
     }
 
     private static string GetConfigPath()
@@ -114,7 +186,7 @@ public class SettingsService
 
         string path = new string(modulePath).TrimEnd('\0');
         string? directory = Path.GetDirectoryName(path);
-        
+
         return Path.Combine(directory ?? ".", "audio.ini");
     }
 }

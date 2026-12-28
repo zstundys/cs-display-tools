@@ -14,6 +14,21 @@ public partial class MainWindow : FluentWindow
     private readonly SettingsService _settingsService;
     private readonly HotkeyService _hotkeyService;
     private bool _isLoadingDevices;
+    private bool _isLoadingRefreshRates;
+
+    private sealed class RefreshRateOption
+    {
+        public int Hz { get; }
+        public string DisplayText { get; }
+
+        public RefreshRateOption(int hz, string? displayText = null)
+        {
+            Hz = hz;
+            DisplayText = displayText ?? (hz == 0 ? "Auto (Max)" : $"{hz} Hz");
+        }
+
+        public override string ToString() => DisplayText;
+    }
 
     public MainWindow(DisplayService displayService, AudioService audioService, SettingsService settingsService, HotkeyService hotkeyService)
     {
@@ -30,17 +45,23 @@ public partial class MainWindow : FluentWindow
     {
         UpdateStatus();
         LoadAudioDevices();
+        LoadRefreshRates();
         LoadSettings();
+    }
+
+    public void RefreshDisplayInfo()
+    {
+        UpdateStatus();
+        if (!PrimaryRefreshRateCombo.IsDropDownOpen && !ExternalRefreshRateCombo.IsDropDownOpen)
+        {
+            LoadRefreshRates();
+        }
     }
 
     private void LoadSettings()
     {
         // Load startup toggle state
         StartupToggle.IsChecked = TrayService.IsRunOnStartupEnabled();
-        
-        // Load max Hz settings
-        PrimaryMaxHzBox.Value = _settingsService.PrimaryMaxHz;
-        ExternalMaxHzBox.Value = _settingsService.ExternalMaxHz;
         
         // Load shortcuts
         UpdateShortcutButtons();
@@ -156,23 +177,110 @@ public partial class MainWindow : FluentWindow
         _settingsService.Save();
     }
 
+    private void LoadRefreshRates()
+    {
+        _isLoadingRefreshRates = true;
+
+        try
+        {
+            var currentMode = _displayService.GetCurrentMode();
+            var liveRates = _displayService.GetAvailableRefreshRates();
+
+            if (liveRates.Count > 0)
+            {
+                _settingsService.UpdateAvailableHz(currentMode, liveRates);
+            }
+
+            bool primaryActive = currentMode == DisplayMode.Primary;
+            var primaryRates = primaryActive
+                ? liveRates
+                : _settingsService.GetAvailableHz(DisplayMode.Primary);
+
+            bool externalActive = currentMode == DisplayMode.Secondary;
+            var externalRates = externalActive
+                ? liveRates
+                : _settingsService.GetAvailableHz(DisplayMode.Secondary);
+
+            PopulateRefreshRateCombo(
+                PrimaryRefreshRateCombo,
+                primaryRates,
+                _settingsService.PrimaryMaxHz,
+                primaryActive,
+                "Primary");
+
+            PopulateRefreshRateCombo(
+                ExternalRefreshRateCombo,
+                externalRates,
+                _settingsService.ExternalMaxHz,
+                externalActive,
+                "External");
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Failed to load refresh rates: {ex.Message}");
+        }
+        finally
+        {
+            _isLoadingRefreshRates = false;
+        }
+    }
+
+    private static void PopulateRefreshRateCombo(
+        System.Windows.Controls.ComboBox combo,
+        List<int> availableRates,
+        int savedHz,
+        bool isActive,
+        string profileLabel)
+    {
+        combo.Items.Clear();
+
+        var options = new List<RefreshRateOption>
+        {
+            new RefreshRateOption(0, "Auto (Max)")
+        };
+
+        bool savedMissingFromDetected = savedHz > 0 && !availableRates.Contains(savedHz);
+        var mergedRates = availableRates
+            .Where(hz => hz > 1)
+            .Distinct()
+            .ToList();
+
+        if (savedMissingFromDetected)
+        {
+            mergedRates.Add(savedHz);
+        }
+
+        foreach (int hz in mergedRates.OrderByDescending(r => r))
+        {
+            string label = (savedMissingFromDetected && hz == savedHz && availableRates.Count > 0)
+                ? $"{hz} Hz (saved)"
+                : $"{hz} Hz";
+            options.Add(new RefreshRateOption(hz, label));
+        }
+
+        foreach (var option in options)
+        {
+            combo.Items.Add(option);
+        }
+
+        var selected = options.FirstOrDefault(o => o.Hz == savedHz) ?? options[0];
+        combo.SelectedItem = selected;
+
+        combo.ToolTip = (availableRates.Count == 0 && !isActive)
+            ? $"Switch to {profileLabel} display once to detect supported refresh rates"
+            : "Preferred refresh rate for this display (Auto = highest available)";
+    }
+
     private void SetMaxHz_Click(object sender, RoutedEventArgs e)
     {
-        _displayService.SetMaxRefreshRate();
-        UpdateStatus();  // Refresh the Hz display
+        var app = (App)System.Windows.Application.Current;
+        app.ApplyPreferredRefreshRate();
     }
 
     private void ToggleDisplay_Click(object sender, RoutedEventArgs e)
     {
-        bool switchingToExternal = _displayService.IsPrimaryDisplayOnly();
-        _displayService.TogglePrimarySecondaryDisplay();
-        _audioService.SetCurrentDisplayMode(switchingToExternal);
-        
-        // Run audio switch in background to not block UI
-        Task.Run(() => _audioService.SetDefaultAudioForMode(switchingToExternal));
-        
-        // Update UI after a short delay
-        Task.Delay(500).ContinueWith(_ => Dispatcher.Invoke(UpdateStatus));
+        var app = (App)System.Windows.Application.Current;
+        app.ToggleDisplay();
     }
 
     private void StartupToggle_Toggled(object sender, RoutedEventArgs e)
@@ -180,27 +288,27 @@ public partial class MainWindow : FluentWindow
         TrayService.SetRunOnStartup(StartupToggle.IsChecked == true);
     }
 
-    private void PrimaryMaxHzBox_ValueChanged(object sender, RoutedEventArgs e)
+    private void PrimaryRefreshRateCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_isLoadingDevices) return;
-        
-        int value = (int)(PrimaryMaxHzBox.Value ?? 0);
-        _settingsService.PrimaryMaxHz = value;
+        if (_isLoadingRefreshRates || PrimaryRefreshRateCombo.SelectedItem is not RefreshRateOption option)
+            return;
+
+        _settingsService.PrimaryMaxHz = option.Hz;
         _settingsService.Save();
     }
 
-    private void ExternalMaxHzBox_ValueChanged(object sender, RoutedEventArgs e)
+    private void ExternalRefreshRateCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_isLoadingDevices) return;
-        
-        int value = (int)(ExternalMaxHzBox.Value ?? 119);
-        _settingsService.ExternalMaxHz = value;
+        if (_isLoadingRefreshRates || ExternalRefreshRateCombo.SelectedItem is not RefreshRateOption option)
+            return;
+
+        _settingsService.ExternalMaxHz = option.Hz;
         _settingsService.Save();
     }
 
     private void SetMaxRefreshShortcut_Click(object sender, RoutedEventArgs e)
     {
-        EditShortcut("Set Max Refresh Rate", 
+        EditShortcut("Set Preferred Refresh Rate", 
             _settingsService.SetMaxRefreshShortcutKey, 
             _settingsService.SetMaxRefreshShortcutModifiers,
             (key, modifiers) => 

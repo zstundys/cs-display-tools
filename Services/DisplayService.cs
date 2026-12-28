@@ -5,57 +5,83 @@ namespace DisplayRefreshRate.Services;
 
 public class DisplayService
 {
+    private const uint DM_INTERLACED = 0x00000002;
+
     private bool _isPrimaryDisplayOnly = true;
     private volatile DisplayMode _currentMode = DisplayMode.Primary;
 
     /// <summary>
-    /// Sets the display to the maximum available refresh rate for the current resolution.
+    /// Sets the display to the preferred refresh rate (or highest available if preferredHz is 0)
+    /// for the current resolution.
     /// </summary>
     /// <param name="deviceName">Optional device name (null for primary)</param>
-    /// <param name="maxHzLimit">Optional max Hz limit (0 for no limit, e.g., 120 for 12-bit color)</param>
-    public void SetMaxRefreshRate(string? deviceName = null, int maxHzLimit = 0)
+    /// <param name="preferredHz">Preferred refresh rate in Hz (0 for highest available)</param>
+    public bool SetPreferredRefreshRate(string? deviceName = null, int preferredHz = 0)
     {
-        var devMode = new NativeMethods.DEVMODE();
-        devMode.dmSize = (ushort)Marshal.SizeOf<NativeMethods.DEVMODE>();
+        var modes = GetMatchingModes(deviceName, out var current);
+        if (modes.Count == 0)
+            return false;
 
-        // Get current display settings
-        var current = new NativeMethods.DEVMODE();
-        current.dmSize = (ushort)Marshal.SizeOf<NativeMethods.DEVMODE>();
-        NativeMethods.EnumDisplaySettingsW(deviceName, NativeMethods.ENUM_CURRENT_SETTINGS, ref current);
+        int upperLimit = preferredHz > 0 ? preferredHz : int.MaxValue;
 
-        uint targetWidth = current.dmPelsWidth;
-        uint targetHeight = current.dmPelsHeight;
+        NativeMethods.DEVMODE? bestMode = null;
+        int bestHz = 0;
 
-        int modeNum = 0;
-        int maxHz = 0;
-        NativeMethods.DEVMODE bestMode = default;
-        bestMode.dmSize = (ushort)Marshal.SizeOf<NativeMethods.DEVMODE>();
-
-        // If limit is set, use it; otherwise cap at 360Hz
-        int upperLimit = maxHzLimit > 0 ? maxHzLimit : 360;
-
-        // Enumerate all display modes to find highest refresh rate within limit
-        while (NativeMethods.EnumDisplaySettingsW(deviceName, modeNum++, ref devMode))
+        foreach (var mode in modes)
         {
-            if (devMode.dmPelsWidth == targetWidth && devMode.dmPelsHeight == targetHeight)
+            int hz = (int)mode.dmDisplayFrequency;
+            if (hz > upperLimit)
+                continue;
+
+            if (hz > bestHz ||
+                (hz == bestHz && bestMode.HasValue &&
+                 mode.dmDisplayFixedOutput == current.dmDisplayFixedOutput &&
+                 bestMode.Value.dmDisplayFixedOutput != current.dmDisplayFixedOutput))
             {
-                if (devMode.dmDisplayFrequency > maxHz && devMode.dmDisplayFrequency <= upperLimit)
-                {
-                    maxHz = (int)devMode.dmDisplayFrequency;
-                    bestMode = devMode;
-                }
+                bestHz = hz;
+                bestMode = mode;
             }
         }
 
-        if (maxHz == 0)
-            return;
+        if (!bestMode.HasValue || bestHz == 0)
+            return false;
 
-        int result = NativeMethods.ChangeDisplaySettingsExW(deviceName, ref bestMode, IntPtr.Zero, 0, IntPtr.Zero);
+        // Already running at the target refresh rate — skip to avoid unnecessary HDMI resync
+        if ((int)current.dmDisplayFrequency == bestHz)
+            return true;
+
+        var modeToApply = bestMode.Value;
+        int result = NativeMethods.ChangeDisplaySettingsExW(deviceName, ref modeToApply, IntPtr.Zero, 0, IntPtr.Zero);
         if (result != NativeMethods.DISP_CHANGE_SUCCESSFUL)
         {
-            System.Windows.MessageBox.Show("Failed to apply refresh rate.", "DisplayRefreshRate", 
+            System.Windows.MessageBox.Show("Failed to apply refresh rate.", "DisplayRefreshRate",
                 System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Error);
+            return false;
         }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Sets the display to the maximum available refresh rate within the optional limit.
+    /// </summary>
+    public void SetMaxRefreshRate(string? deviceName = null, int maxHzLimit = 0)
+    {
+        SetPreferredRefreshRate(deviceName, maxHzLimit);
+    }
+
+    /// <summary>
+    /// Gets all unique supported refresh rates (in Hz) for the current display's resolution,
+    /// sorted from highest to lowest.
+    /// </summary>
+    public List<int> GetAvailableRefreshRates(string? deviceName = null)
+    {
+        var modes = GetMatchingModes(deviceName, out _);
+        return modes
+            .Select(m => (int)m.dmDisplayFrequency)
+            .Distinct()
+            .OrderByDescending(hz => hz)
+            .ToList();
     }
 
     /// <summary>
@@ -67,7 +93,7 @@ public class DisplayService
         string args = switchingToExternal ? "/external" : "/internal";
 
         IntPtr result = NativeMethods.ShellExecuteW(IntPtr.Zero, "open", "DisplaySwitch.exe", args, null, NativeMethods.SW_HIDE);
-        
+
         if ((long)result <= 32)
         {
             System.Windows.MessageBox.Show("Failed to launch DisplaySwitch.exe.", "DisplayRefreshRate",
@@ -96,7 +122,7 @@ public class DisplayService
     {
         var devMode = new NativeMethods.DEVMODE();
         devMode.dmSize = (ushort)Marshal.SizeOf<NativeMethods.DEVMODE>();
-        
+
         if (NativeMethods.EnumDisplaySettingsW(deviceName, NativeMethods.ENUM_CURRENT_SETTINGS, ref devMode))
         {
             return (int)devMode.dmDisplayFrequency;
@@ -105,38 +131,65 @@ public class DisplayService
     }
 
     /// <summary>
+    /// Gets the target refresh rate that would be selected for the current resolution given a preferred Hz limit.
+    /// </summary>
+    public int GetTargetRefreshRate(string? deviceName = null, int preferredHz = 0)
+    {
+        var rates = GetAvailableRefreshRates(deviceName);
+        if (rates.Count == 0)
+            return 0;
+
+        int upperLimit = preferredHz > 0 ? preferredHz : int.MaxValue;
+        return rates.FirstOrDefault(hz => hz <= upperLimit);
+    }
+
+    /// <summary>
     /// Gets the maximum available refresh rate for the current resolution.
     /// </summary>
     public int GetMaxRefreshRate(string? deviceName = null, int maxHzLimit = 0)
     {
-        var devMode = new NativeMethods.DEVMODE();
-        devMode.dmSize = (ushort)Marshal.SizeOf<NativeMethods.DEVMODE>();
+        return GetTargetRefreshRate(deviceName, maxHzLimit);
+    }
 
-        // Get current display settings
-        var current = new NativeMethods.DEVMODE();
+    private static List<NativeMethods.DEVMODE> GetMatchingModes(string? deviceName, out NativeMethods.DEVMODE current)
+    {
+        current = new NativeMethods.DEVMODE();
         current.dmSize = (ushort)Marshal.SizeOf<NativeMethods.DEVMODE>();
-        NativeMethods.EnumDisplaySettingsW(deviceName, NativeMethods.ENUM_CURRENT_SETTINGS, ref current);
+        if (!NativeMethods.EnumDisplaySettingsW(deviceName, NativeMethods.ENUM_CURRENT_SETTINGS, ref current))
+            return new List<NativeMethods.DEVMODE>();
 
         uint targetWidth = current.dmPelsWidth;
         uint targetHeight = current.dmPelsHeight;
+        uint targetBpp = current.dmBitsPerPel;
+        uint targetOrientation = current.dmDisplayOrientation;
+
+        var allMatching = new List<NativeMethods.DEVMODE>();
+        var devMode = new NativeMethods.DEVMODE();
+        devMode.dmSize = (ushort)Marshal.SizeOf<NativeMethods.DEVMODE>();
 
         int modeNum = 0;
-        int maxHz = 0;
-
-        int upperLimit = maxHzLimit > 0 ? maxHzLimit : 360;
-
         while (NativeMethods.EnumDisplaySettingsW(deviceName, modeNum++, ref devMode))
         {
-            if (devMode.dmPelsWidth == targetWidth && devMode.dmPelsHeight == targetHeight)
+            if (devMode.dmPelsWidth == targetWidth &&
+                devMode.dmPelsHeight == targetHeight &&
+                (targetBpp == 0 || devMode.dmBitsPerPel == targetBpp) &&
+                devMode.dmDisplayOrientation == targetOrientation &&
+                devMode.dmDisplayFrequency > 1)
             {
-                if (devMode.dmDisplayFrequency > maxHz && devMode.dmDisplayFrequency <= upperLimit)
-                {
-                    maxHz = (int)devMode.dmDisplayFrequency;
-                }
+                allMatching.Add(devMode);
             }
         }
 
-        return maxHz;
+        // Prefer progressive modes unless the display is currently interlaced or only interlaced modes exist
+        bool currentIsInterlaced = (current.dmDisplayFlags & DM_INTERLACED) != 0;
+        if (!currentIsInterlaced)
+        {
+            var progressive = allMatching.Where(m => (m.dmDisplayFlags & DM_INTERLACED) == 0).ToList();
+            if (progressive.Count > 0)
+                return progressive;
+        }
+
+        return allMatching;
     }
 }
 

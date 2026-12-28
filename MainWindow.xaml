@@ -87,7 +87,7 @@
                     <ui:CardExpander.Header>
                         <StackPanel>
                             <ui:TextBlock Text="Display Profiles" FontTypography="BodyStrong"/>
-                            <ui:TextBlock Text="Audio output and max refresh rate for each mode" 
+                            <ui:TextBlock Text="Audio output and preferred refresh rate for each mode" 
                                           FontTypography="Caption"
                                           Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
                         </StackPanel>
@@ -100,62 +100,51 @@
                         <!-- Column Headers -->
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="100"/>
+                                <ColumnDefinition Width="80"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="135"/>
                             </Grid.ColumnDefinitions>
                             <ui:TextBlock Text="" Grid.Column="0"/>
                             <ui:TextBlock Text="Audio Device" Grid.Column="1" 
                                           FontTypography="Caption"
                                           Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
-                            <ui:TextBlock Text="Max Hz" Grid.Column="2" 
+                            <ui:TextBlock Text="Refresh Rate" Grid.Column="2" 
                                           FontTypography="Caption"
-                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
-                                          HorizontalAlignment="Center"/>
+                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
                         </Grid>
                         
                         <!-- Primary Display Row -->
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="100"/>
+                                <ColumnDefinition Width="80"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="135"/>
                             </Grid.ColumnDefinitions>
                             <ui:TextBlock Text="Primary:" VerticalAlignment="Center" FontTypography="BodyStrong"/>
                             <ComboBox x:Name="PrimaryAudioCombo" 
                                       Grid.Column="1" 
                                       Margin="0,0,12,0"
                                       SelectionChanged="PrimaryAudioCombo_SelectionChanged"/>
-                            <ui:NumberBox x:Name="PrimaryMaxHzBox"
-                                          Grid.Column="2"
-                                          Width="80"
-                                          Minimum="0"
-                                          Maximum="360"
-                                          SpinButtonPlacementMode="Compact"
-                                          ToolTip="0 = no limit"
-                                          ValueChanged="PrimaryMaxHzBox_ValueChanged"/>
+                            <ComboBox x:Name="PrimaryRefreshRateCombo"
+                                      Grid.Column="2"
+                                      SelectionChanged="PrimaryRefreshRateCombo_SelectionChanged"/>
                         </Grid>
                         
                         <!-- External Display Row -->
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="100"/>
+                                <ColumnDefinition Width="80"/>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="90"/>
+                                <ColumnDefinition Width="135"/>
                             </Grid.ColumnDefinitions>
                             <ui:TextBlock Text="External:" VerticalAlignment="Center" FontTypography="BodyStrong"/>
                             <ComboBox x:Name="SecondaryAudioCombo" 
                                       Grid.Column="1"
                                       Margin="0,0,12,0"
                                       SelectionChanged="SecondaryAudioCombo_SelectionChanged"/>
-                            <ui:NumberBox x:Name="ExternalMaxHzBox"
-                                          Grid.Column="2"
-                                          Width="80"
-                                          Minimum="0"
-                                          Maximum="360"
-                                          SpinButtonPlacementMode="Compact"
-                                          ToolTip="0 = no limit"
-                                          ValueChanged="ExternalMaxHzBox_ValueChanged"/>
+                            <ComboBox x:Name="ExternalRefreshRateCombo"
+                                      Grid.Column="2"
+                                      SelectionChanged="ExternalRefreshRateCombo_SelectionChanged"/>
                         </Grid>
                     </StackPanel>
                 </ui:CardExpander>
@@ -185,9 +174,9 @@
                             <ColumnDefinition Width="Auto" SharedSizeGroup="ShortcutButtons"/>
                         </Grid.ColumnDefinitions>
                         
-                        <!-- Row 0: Set Max Refresh Rate -->
+                        <!-- Row 0: Set Preferred Refresh Rate -->
                         <ui:TextBlock Grid.Row="0" Grid.Column="0" 
-                                      Text="Set Max Refresh Rate" 
+                                      Text="Set Preferred Refresh Rate" 
                                       VerticalAlignment="Center"
                                       Margin="0,0,0,8"/>
                         <ui:Button Grid.Row="0" Grid.Column="1"
@@ -206,9 +195,12 @@
                                    Margin="0,0,0,8"/>
                         
                         <!-- Row 1: Toggle Display + Audio -->
-                        <ui:TextBlock Grid.Row="1" Grid.Column="0" 
-                                      Text="Toggle Display + Audio" 
-                                      VerticalAlignment="Center"/>
+                        <StackPanel Grid.Row="1" Grid.Column="0" VerticalAlignment="Center">
+                            <ui:TextBlock Text="Toggle Display + Audio"/>
+                            <ui:TextBlock Text="Also: Back+Start on Xbox controller"
+                                          FontTypography="Caption"
+                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
+                        </StackPanel>
                         <ui:Button Grid.Row="1" Grid.Column="1"
                                    Appearance="Secondary"
                                    Margin="8,0,4,0"
@@ -260,7 +252,7 @@
 
                 <!-- Action Buttons -->
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-                    <ui:Button Content="Set Max Hz" 
+                    <ui:Button Content="Set Preferred Hz" 
                                Icon="{ui:SymbolIcon Gauge24}"
                                Appearance="Secondary"
                                Click="SetMaxHz_Click" 

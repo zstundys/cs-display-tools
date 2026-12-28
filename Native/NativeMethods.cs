@@ -91,5 +91,59 @@ internal static class NativeMethods
     public static extern uint GetModuleFileNameW(IntPtr hModule, char[] lpFilename, uint nSize);
 
     #endregion
+
+    #region XInput
+
+    public const ushort XINPUT_GAMEPAD_START = 0x0010;
+    public const ushort XINPUT_GAMEPAD_BACK = 0x0020;
+    public const uint ERROR_SUCCESS = 0;
+    public const int XUSER_MAX_COUNT = 4;
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XINPUT_GAMEPAD
+    {
+        public ushort wButtons;
+        public byte bLeftTrigger;
+        public byte bRightTrigger;
+        public short sThumbLX;
+        public short sThumbLY;
+        public short sThumbRX;
+        public short sThumbRY;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct XINPUT_STATE
+    {
+        public uint dwPacketNumber;
+        public XINPUT_GAMEPAD Gamepad;
+    }
+
+    [DllImport("xinput1_4.dll", EntryPoint = "XInputGetState")]
+    private static extern uint XInputGetState_1_4(uint dwUserIndex, ref XINPUT_STATE pState);
+
+    [DllImport("xinput9_1_0.dll", EntryPoint = "XInputGetState")]
+    private static extern uint XInputGetState_9_1_0(uint dwUserIndex, ref XINPUT_STATE pState);
+
+    private static bool _xinputUseLegacy;
+
+    /// <summary>
+    /// Gets the state of an XInput controller. Tries xinput1_4, falls back to xinput9_1_0.
+    /// </summary>
+    public static uint XInputGetState(uint dwUserIndex, ref XINPUT_STATE pState)
+    {
+        try
+        {
+            if (!_xinputUseLegacy)
+                return XInputGetState_1_4(dwUserIndex, ref pState);
+        }
+        catch (DllNotFoundException)
+        {
+            _xinputUseLegacy = true;
+        }
+
+        return XInputGetState_9_1_0(dwUserIndex, ref pState);
+    }
+
+    #endregion
 }
 
