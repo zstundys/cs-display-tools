@@ -11,6 +11,7 @@ public partial class App : System.Windows.Application
     private HotkeyService? _hotkeyService;
     private GamepadService? _gamepadService;
     private DisplayService? _displayService;
+    private NvApiColorService? _colorService;
     private AudioService? _audioService;
     private SettingsService? _settingsService;
     private MainWindow? _mainWindow;  // Created on-demand, destroyed when closed
@@ -36,6 +37,7 @@ public partial class App : System.Windows.Application
             _settingsService.Load();
 
             _displayService = new DisplayService();
+            _colorService = new NvApiColorService();
             _audioService = new AudioService(_settingsService);
             
             // Set initial display mode for audio service
@@ -66,14 +68,21 @@ public partial class App : System.Windows.Application
             // Cache detected refresh rates for the current display
             CacheCurrentDisplayRefreshRates();
 
-            // Apply preferred refresh rate on startup only if not already at target
-            int preferredHz = _settingsService.GetPreferredHz(_displayService.GetCurrentMode());
+            // Apply preferred refresh rate & color depth on startup only if not already at target
+            var currentMode = _displayService.GetCurrentMode();
+            int preferredHz = _settingsService.GetPreferredHz(currentMode);
             int currentHz = _displayService.GetCurrentRefreshRate();
             int targetHz = _displayService.GetTargetRefreshRate(null, preferredHz);
             if (targetHz > 0 && currentHz != targetHz)
             {
                 _displayService.SetPreferredRefreshRate(null, preferredHz);
                 currentHz = _displayService.GetCurrentRefreshRate();
+            }
+
+            int preferredBpc = _settingsService.GetPreferredColorDepth(currentMode);
+            if (preferredBpc > 0)
+            {
+                _colorService.SetColorDepth(preferredBpc);
             }
             
             _lastKnownHz = currentHz;
@@ -150,7 +159,7 @@ public partial class App : System.Windows.Application
         // Create window on-demand if it doesn't exist or was closed
         if (_mainWindow == null || !_mainWindow.IsLoaded)
         {
-            _mainWindow = new MainWindow(_displayService!, _audioService!, _settingsService!, _hotkeyService!);
+            _mainWindow = new MainWindow(_displayService!, _colorService!, _audioService!, _settingsService!, _hotkeyService!);
             _mainWindow.Closed += (s, e) => _mainWindow = null;  // Clear reference when closed
             
             // Watch for system theme changes on this window
@@ -173,6 +182,13 @@ public partial class App : System.Windows.Application
         var mode = _displayService.GetCurrentMode();
         int preferredHz = _settingsService.GetPreferredHz(mode);
         _displayService.SetPreferredRefreshRate(null, preferredHz);
+
+        int preferredBpc = _settingsService.GetPreferredColorDepth(mode);
+        if (preferredBpc > 0)
+        {
+            _colorService?.SetColorDepth(preferredBpc);
+        }
+
         UpdateTrayIcon();
         _mainWindow?.UpdateStatus();
     }
@@ -190,6 +206,12 @@ public partial class App : System.Windows.Application
         var (activeName, otherName) = _displayService.GetDisplayNames();
         _settingsService.UpdateDisplayName(targetMode, activeName);
         _settingsService.UpdateDisplayName(otherMode, otherName);
+
+        if (_colorService is { IsAvailable: true })
+        {
+            var colorDepths = _colorService.GetSupportedColorDepths();
+            _settingsService.UpdateAvailableColorDepths(targetMode, colorDepths);
+        }
     }
 
     private void UpdateTrayIcon()
@@ -276,6 +298,12 @@ public partial class App : System.Windows.Application
 
                 int preferredHz = _settingsService.GetPreferredHz(targetMode);
                 _displayService.SetPreferredRefreshRate(null, preferredHz);
+
+                int preferredBpc = _settingsService.GetPreferredColorDepth(targetMode);
+                if (preferredBpc > 0)
+                {
+                    _colorService?.SetColorDepth(preferredBpc);
+                }
                 
                 // Wait a bit more for the Hz change to apply, then update tray and UI
                 await Task.Delay(1000);
@@ -311,6 +339,7 @@ public partial class App : System.Windows.Application
         _gamepadService?.Dispose();
         _hotkeyService?.Dispose();
         _trayService?.Dispose();
+        _colorService?.Dispose();
         _audioService?.Shutdown();
         
         base.OnExit(e);

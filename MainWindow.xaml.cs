@@ -10,11 +10,13 @@ namespace DisplayRefreshRate;
 public partial class MainWindow : FluentWindow
 {
     private readonly DisplayService _displayService;
+    private readonly NvApiColorService _colorService;
     private readonly AudioService _audioService;
     private readonly SettingsService _settingsService;
     private readonly HotkeyService _hotkeyService;
     private bool _isLoadingDevices;
     private bool _isLoadingRefreshRates;
+    private bool _isLoadingColorDepths;
 
     private sealed class RefreshRateOption
     {
@@ -30,10 +32,25 @@ public partial class MainWindow : FluentWindow
         public override string ToString() => DisplayText;
     }
 
-    public MainWindow(DisplayService displayService, AudioService audioService, SettingsService settingsService, HotkeyService hotkeyService)
+    private sealed class ColorDepthOption
+    {
+        public int BitsPerChannel { get; }
+        public string DisplayText { get; }
+
+        public ColorDepthOption(int bitsPerChannel, string? displayText = null)
+        {
+            BitsPerChannel = bitsPerChannel;
+            DisplayText = displayText ?? (bitsPerChannel == 0 ? "Auto" : $"{bitsPerChannel}-bit");
+        }
+
+        public override string ToString() => DisplayText;
+    }
+
+    public MainWindow(DisplayService displayService, NvApiColorService colorService, AudioService audioService, SettingsService settingsService, HotkeyService hotkeyService)
     {
         InitializeComponent();
         _displayService = displayService;
+        _colorService = colorService;
         _audioService = audioService;
         _settingsService = settingsService;
         _hotkeyService = hotkeyService;
@@ -43,10 +60,27 @@ public partial class MainWindow : FluentWindow
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
+        ConfigureColorDepthVisibility();
         UpdateStatus();
         LoadAudioDevices();
         LoadRefreshRates();
+        LoadColorDepths();
         LoadSettings();
+    }
+
+    private void ConfigureColorDepthVisibility()
+    {
+        if (!_colorService.IsAvailable)
+        {
+            HeaderColorDepthCol.Width = new GridLength(0);
+            PrimaryColorDepthCol.Width = new GridLength(0);
+            ExternalColorDepthCol.Width = new GridLength(0);
+            ColorDepthHeaderText.Visibility = Visibility.Collapsed;
+            PrimaryColorDepthCombo.Visibility = Visibility.Collapsed;
+            ExternalColorDepthCombo.Visibility = Visibility.Collapsed;
+            PrimaryRefreshRateCombo.Margin = new Thickness(0);
+            ExternalRefreshRateCombo.Margin = new Thickness(0);
+        }
     }
 
     public void RefreshDisplayInfo()
@@ -55,6 +89,10 @@ public partial class MainWindow : FluentWindow
         if (!PrimaryRefreshRateCombo.IsDropDownOpen && !ExternalRefreshRateCombo.IsDropDownOpen)
         {
             LoadRefreshRates();
+        }
+        if (!PrimaryColorDepthCombo.IsDropDownOpen && !ExternalColorDepthCombo.IsDropDownOpen)
+        {
+            LoadColorDepths();
         }
     }
 
@@ -85,6 +123,25 @@ public partial class MainWindow : FluentWindow
         // Update refresh rate
         int hz = _displayService.GetCurrentRefreshRate();
         CurrentHzText.Text = $"{hz} Hz";
+
+        // Update current color depth (NVIDIA)
+        if (_colorService.IsAvailable)
+        {
+            int bpc = _colorService.GetCurrentColorDepth();
+            if (bpc > 0)
+            {
+                CurrentColorDepthText.Text = $"{bpc}-bit";
+                CurrentColorDepthRow.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                CurrentColorDepthRow.Visibility = Visibility.Collapsed;
+            }
+        }
+        else
+        {
+            CurrentColorDepthRow.Visibility = Visibility.Collapsed;
+        }
 
         // Update monitor friendly names
         UpdateDisplayNames(mode);
@@ -339,6 +396,107 @@ public partial class MainWindow : FluentWindow
             return;
 
         _settingsService.ExternalMaxHz = option.Hz;
+        _settingsService.Save();
+    }
+
+    private void LoadColorDepths()
+    {
+        if (!_colorService.IsAvailable)
+            return;
+
+        _isLoadingColorDepths = true;
+
+        try
+        {
+            var currentMode = _displayService.GetCurrentMode();
+            var liveDepths = _colorService.GetSupportedColorDepths();
+
+            if (liveDepths.Count > 0)
+            {
+                _settingsService.UpdateAvailableColorDepths(currentMode, liveDepths);
+            }
+
+            bool primaryActive = currentMode == DisplayMode.Primary;
+            var primaryDepths = primaryActive
+                ? liveDepths
+                : _settingsService.GetAvailableColorDepths(DisplayMode.Primary);
+
+            bool externalActive = currentMode == DisplayMode.Secondary;
+            var externalDepths = externalActive
+                ? liveDepths
+                : _settingsService.GetAvailableColorDepths(DisplayMode.Secondary);
+
+            PopulateColorDepthCombo(
+                PrimaryColorDepthCombo,
+                primaryDepths,
+                _settingsService.PrimaryColorDepth);
+
+            PopulateColorDepthCombo(
+                ExternalColorDepthCombo,
+                externalDepths,
+                _settingsService.ExternalColorDepth);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Failed to load color depths: {ex.Message}");
+        }
+        finally
+        {
+            _isLoadingColorDepths = false;
+        }
+    }
+
+    private static void PopulateColorDepthCombo(
+        System.Windows.Controls.ComboBox combo,
+        List<int> availableDepths,
+        int savedBpc)
+    {
+        combo.Items.Clear();
+
+        var options = new List<ColorDepthOption>
+        {
+            new ColorDepthOption(0, "Auto")
+        };
+
+        // Fall back to standard PC/HDMI bit depths if the display hasn't been queried yet
+        var depths = availableDepths.Count > 0
+            ? new List<int>(availableDepths)
+            : new List<int> { 12, 10, 8 };
+
+        if (savedBpc > 0 && !depths.Contains(savedBpc))
+        {
+            depths.Add(savedBpc);
+        }
+
+        foreach (int bpc in depths.Distinct().OrderByDescending(b => b))
+        {
+            options.Add(new ColorDepthOption(bpc));
+        }
+
+        foreach (var option in options)
+        {
+            combo.Items.Add(option);
+        }
+
+        combo.SelectedItem = options.FirstOrDefault(o => o.BitsPerChannel == savedBpc) ?? options[0];
+        combo.ToolTip = "Output color depth via NVIDIA driver (Auto = don't override)";
+    }
+
+    private void PrimaryColorDepthCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingColorDepths || PrimaryColorDepthCombo.SelectedItem is not ColorDepthOption option)
+            return;
+
+        _settingsService.PrimaryColorDepth = option.BitsPerChannel;
+        _settingsService.Save();
+    }
+
+    private void ExternalColorDepthCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isLoadingColorDepths || ExternalColorDepthCombo.SelectedItem is not ColorDepthOption option)
+            return;
+
+        _settingsService.ExternalColorDepth = option.BitsPerChannel;
         _settingsService.Save();
     }
 

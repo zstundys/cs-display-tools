@@ -43,6 +43,26 @@ public class SettingsService
     /// </summary>
     public string ExternalDisplayName { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Preferred color depth in bpc for primary display (0 = Auto / don't override, 8, 10, 12).
+    /// </summary>
+    public int PrimaryColorDepth { get; set; } = 0;
+
+    /// <summary>
+    /// Preferred color depth in bpc for external display (0 = Auto / don't override, 8, 10, 12).
+    /// </summary>
+    public int ExternalColorDepth { get; set; } = 0;
+
+    /// <summary>
+    /// Cached supported color depths (bpc) detected on the primary display.
+    /// </summary>
+    public List<int> PrimaryAvailableColorDepths { get; set; } = new();
+
+    /// <summary>
+    /// Cached supported color depths (bpc) detected on the external display.
+    /// </summary>
+    public List<int> ExternalAvailableColorDepths { get; set; } = new();
+
     // Default shortcuts (defined out-of-the-box)
     public Key SetMaxRefreshShortcutKey { get; set; } = Key.F12;
     public ModifierKeys SetMaxRefreshShortcutModifiers { get; set; } = ModifierKeys.Control | ModifierKeys.Alt;
@@ -63,6 +83,41 @@ public class SettingsService
 
     public string GetDisplayName(DisplayMode mode) =>
         mode == DisplayMode.Secondary ? ExternalDisplayName : PrimaryDisplayName;
+
+    public int GetPreferredColorDepth(DisplayMode mode) =>
+        mode == DisplayMode.Secondary ? ExternalColorDepth : PrimaryColorDepth;
+
+    public List<int> GetAvailableColorDepths(DisplayMode mode) =>
+        mode == DisplayMode.Secondary
+            ? new List<int>(ExternalAvailableColorDepths)
+            : new List<int>(PrimaryAvailableColorDepths);
+
+    public bool UpdateAvailableColorDepths(DisplayMode mode, IEnumerable<int> depths)
+    {
+        var normalized = depths
+            .Where(bpc => bpc >= 6)
+            .Distinct()
+            .OrderByDescending(bpc => bpc)
+            .ToList();
+
+        if (normalized.Count == 0)
+            return false;
+
+        List<int> existing = mode == DisplayMode.Secondary
+            ? ExternalAvailableColorDepths
+            : PrimaryAvailableColorDepths;
+
+        if (existing.SequenceEqual(normalized))
+            return false;
+
+        if (mode == DisplayMode.Secondary)
+            ExternalAvailableColorDepths = normalized;
+        else
+            PrimaryAvailableColorDepths = normalized;
+
+        Save();
+        return true;
+    }
 
     public bool UpdateDisplayName(DisplayMode mode, string? displayName)
     {
@@ -153,6 +208,24 @@ public class SettingsService
             NativeMethods.GetPrivateProfileStringW("Display", "ExternalName", "", buffer, (uint)buffer.Length, _configPath);
             ExternalDisplayName = new string(buffer).TrimEnd('\0');
 
+            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryColorDepth", "0", buffer, (uint)buffer.Length, _configPath);
+            if (int.TryParse(new string(buffer).TrimEnd('\0'), out int primaryColorDepth) && primaryColorDepth >= 0)
+            {
+                PrimaryColorDepth = primaryColorDepth;
+            }
+
+            NativeMethods.GetPrivateProfileStringW("Display", "ExternalColorDepth", "0", buffer, (uint)buffer.Length, _configPath);
+            if (int.TryParse(new string(buffer).TrimEnd('\0'), out int externalColorDepth) && externalColorDepth >= 0)
+            {
+                ExternalColorDepth = externalColorDepth;
+            }
+
+            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryAvailableColorDepths", "", buffer, (uint)buffer.Length, _configPath);
+            PrimaryAvailableColorDepths = ParseHzList(new string(buffer).TrimEnd('\0'));
+
+            NativeMethods.GetPrivateProfileStringW("Display", "ExternalAvailableColorDepths", "", buffer, (uint)buffer.Length, _configPath);
+            ExternalAvailableColorDepths = ParseHzList(new string(buffer).TrimEnd('\0'));
+
             // Load Shortcuts
             LoadShortcut("SetMaxRefresh", k => SetMaxRefreshShortcutKey = k, m => SetMaxRefreshShortcutModifiers = m);
             LoadShortcut("ToggleDisplay", k => ToggleDisplayShortcutKey = k, m => ToggleDisplayShortcutModifiers = m);
@@ -195,6 +268,10 @@ public class SettingsService
             NativeMethods.WritePrivateProfileStringW("Display", "ExternalAvailableHz", string.Join(",", ExternalAvailableHz), _configPath);
             NativeMethods.WritePrivateProfileStringW("Display", "PrimaryName", PrimaryDisplayName, _configPath);
             NativeMethods.WritePrivateProfileStringW("Display", "ExternalName", ExternalDisplayName, _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "PrimaryColorDepth", PrimaryColorDepth.ToString(), _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "ExternalColorDepth", ExternalColorDepth.ToString(), _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "PrimaryAvailableColorDepths", string.Join(",", PrimaryAvailableColorDepths), _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "ExternalAvailableColorDepths", string.Join(",", ExternalAvailableColorDepths), _configPath);
 
             // Save Shortcuts
             NativeMethods.WritePrivateProfileStringW("Shortcuts", "SetMaxRefreshKey", SetMaxRefreshShortcutKey.ToString(), _configPath);
