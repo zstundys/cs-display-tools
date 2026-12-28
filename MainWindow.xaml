@@ -72,12 +72,19 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <ui:TextBlock Text="Display Mode:" VerticalAlignment="Center"/>
-                            <ui:Badge x:Name="CurrentModeBadge" 
-                                      Grid.Column="1" 
-                                      HorizontalAlignment="Left"
-                                      Appearance="Success">
-                                <ui:TextBlock x:Name="CurrentModeText" Text="Primary" FontTypography="Body"/>
-                            </ui:Badge>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <ui:Badge x:Name="CurrentModeBadge" 
+                                          HorizontalAlignment="Left"
+                                          Appearance="Success">
+                                    <ui:TextBlock x:Name="CurrentModeText" Text="Primary" FontTypography="Body"/>
+                                </ui:Badge>
+                                <ui:TextBlock x:Name="CurrentDisplayNameText"
+                                              FontTypography="Body"
+                                              Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                              VerticalAlignment="Center"
+                                              Margin="8,0,0,0"
+                                              Visibility="Collapsed"/>
+                            </StackPanel>
                         </Grid>
                     </StackPanel>
                 </ui:CardExpander>
@@ -100,11 +107,13 @@
                         <!-- Column Headers -->
                         <Grid Margin="0,0,0,8">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="80"/>
+                                <ColumnDefinition Width="125"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="135"/>
                             </Grid.ColumnDefinitions>
-                            <ui:TextBlock Text="" Grid.Column="0"/>
+                            <ui:TextBlock Text="Display" Grid.Column="0"
+                                          FontTypography="Caption"
+                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
                             <ui:TextBlock Text="Audio Device" Grid.Column="1" 
                                           FontTypography="Caption"
                                           Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
@@ -116,34 +125,52 @@
                         <!-- Primary Display Row -->
                         <Grid Margin="0,0,0,12">
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="80"/>
+                                <ColumnDefinition Width="125"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="135"/>
                             </Grid.ColumnDefinitions>
-                            <ui:TextBlock Text="Primary:" VerticalAlignment="Center" FontTypography="BodyStrong"/>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <ui:TextBlock Text="Primary" FontTypography="BodyStrong"/>
+                                <ui:TextBlock x:Name="PrimaryDisplayNameText"
+                                              FontTypography="Caption"
+                                              Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                              TextTrimming="CharacterEllipsis"
+                                              Visibility="Collapsed"/>
+                            </StackPanel>
                             <ComboBox x:Name="PrimaryAudioCombo" 
                                       Grid.Column="1" 
                                       Margin="0,0,12,0"
+                                      VerticalAlignment="Center"
                                       SelectionChanged="PrimaryAudioCombo_SelectionChanged"/>
                             <ComboBox x:Name="PrimaryRefreshRateCombo"
                                       Grid.Column="2"
+                                      VerticalAlignment="Center"
                                       SelectionChanged="PrimaryRefreshRateCombo_SelectionChanged"/>
                         </Grid>
                         
                         <!-- External Display Row -->
                         <Grid>
                             <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="80"/>
+                                <ColumnDefinition Width="125"/>
                                 <ColumnDefinition Width="*"/>
                                 <ColumnDefinition Width="135"/>
                             </Grid.ColumnDefinitions>
-                            <ui:TextBlock Text="External:" VerticalAlignment="Center" FontTypography="BodyStrong"/>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
+                                <ui:TextBlock Text="External" FontTypography="BodyStrong"/>
+                                <ui:TextBlock x:Name="ExternalDisplayNameText"
+                                              FontTypography="Caption"
+                                              Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                              TextTrimming="CharacterEllipsis"
+                                              Visibility="Collapsed"/>
+                            </StackPanel>
                             <ComboBox x:Name="SecondaryAudioCombo" 
                                       Grid.Column="1"
                                       Margin="0,0,12,0"
+                                      VerticalAlignment="Center"
                                       SelectionChanged="SecondaryAudioCombo_SelectionChanged"/>
                             <ComboBox x:Name="ExternalRefreshRateCombo"
                                       Grid.Column="2"
+                                      VerticalAlignment="Center"
                                       SelectionChanged="ExternalRefreshRateCombo_SelectionChanged"/>
                         </Grid>
                     </StackPanel>

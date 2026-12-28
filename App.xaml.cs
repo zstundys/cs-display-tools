@@ -182,8 +182,14 @@ public partial class App : System.Windows.Application
         if (_displayService == null || _settingsService == null) return;
 
         var targetMode = mode ?? _displayService.GetCurrentMode();
+        var otherMode = targetMode == DisplayMode.Primary ? DisplayMode.Secondary : DisplayMode.Primary;
+
         var rates = _displayService.GetAvailableRefreshRates();
         _settingsService.UpdateAvailableHz(targetMode, rates);
+
+        var (activeName, otherName) = _displayService.GetDisplayNames();
+        _settingsService.UpdateDisplayName(targetMode, activeName);
+        _settingsService.UpdateDisplayName(otherMode, otherName);
     }
 
     private void UpdateTrayIcon()

@@ -33,6 +33,16 @@ public class SettingsService
     /// </summary>
     public List<int> ExternalAvailableHz { get; set; } = new();
 
+    /// <summary>
+    /// Cached friendly monitor name for the primary display.
+    /// </summary>
+    public string PrimaryDisplayName { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Cached friendly monitor name for the external display.
+    /// </summary>
+    public string ExternalDisplayName { get; set; } = string.Empty;
+
     // Default shortcuts (defined out-of-the-box)
     public Key SetMaxRefreshShortcutKey { get; set; } = Key.F12;
     public ModifierKeys SetMaxRefreshShortcutModifiers { get; set; } = ModifierKeys.Control | ModifierKeys.Alt;
@@ -50,6 +60,28 @@ public class SettingsService
 
     public List<int> GetAvailableHz(DisplayMode mode) =>
         mode == DisplayMode.Secondary ? new List<int>(ExternalAvailableHz) : new List<int>(PrimaryAvailableHz);
+
+    public string GetDisplayName(DisplayMode mode) =>
+        mode == DisplayMode.Secondary ? ExternalDisplayName : PrimaryDisplayName;
+
+    public bool UpdateDisplayName(DisplayMode mode, string? displayName)
+    {
+        string normalized = displayName?.Trim() ?? string.Empty;
+        if (string.IsNullOrEmpty(normalized))
+            return false;
+
+        string existing = mode == DisplayMode.Secondary ? ExternalDisplayName : PrimaryDisplayName;
+        if (string.Equals(existing, normalized, StringComparison.Ordinal))
+            return false;
+
+        if (mode == DisplayMode.Secondary)
+            ExternalDisplayName = normalized;
+        else
+            PrimaryDisplayName = normalized;
+
+        Save();
+        return true;
+    }
 
     /// <summary>
     /// Updates the cached refresh rates for the given display mode and saves if changed.
@@ -115,6 +147,12 @@ public class SettingsService
             NativeMethods.GetPrivateProfileStringW("Display", "ExternalAvailableHz", "", buffer, (uint)buffer.Length, _configPath);
             ExternalAvailableHz = ParseHzList(new string(buffer).TrimEnd('\0'));
 
+            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryName", "", buffer, (uint)buffer.Length, _configPath);
+            PrimaryDisplayName = new string(buffer).TrimEnd('\0');
+
+            NativeMethods.GetPrivateProfileStringW("Display", "ExternalName", "", buffer, (uint)buffer.Length, _configPath);
+            ExternalDisplayName = new string(buffer).TrimEnd('\0');
+
             // Load Shortcuts
             LoadShortcut("SetMaxRefresh", k => SetMaxRefreshShortcutKey = k, m => SetMaxRefreshShortcutModifiers = m);
             LoadShortcut("ToggleDisplay", k => ToggleDisplayShortcutKey = k, m => ToggleDisplayShortcutModifiers = m);
@@ -155,6 +193,8 @@ public class SettingsService
             NativeMethods.WritePrivateProfileStringW("Display", "ExternalMaxHz", ExternalMaxHz.ToString(), _configPath);
             NativeMethods.WritePrivateProfileStringW("Display", "PrimaryAvailableHz", string.Join(",", PrimaryAvailableHz), _configPath);
             NativeMethods.WritePrivateProfileStringW("Display", "ExternalAvailableHz", string.Join(",", ExternalAvailableHz), _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "PrimaryName", PrimaryDisplayName, _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "ExternalName", ExternalDisplayName, _configPath);
 
             // Save Shortcuts
             NativeMethods.WritePrivateProfileStringW("Shortcuts", "SetMaxRefreshKey", SetMaxRefreshShortcutKey.ToString(), _configPath);

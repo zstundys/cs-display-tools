@@ -151,6 +151,113 @@ public class DisplayService
         return GetTargetRefreshRate(deviceName, maxHzLimit);
     }
 
+    /// <summary>
+    /// Queries connected monitor friendly names via the Windows CCD API.
+    /// Returns the currently active display name and the other connected display name (if available).
+    /// </summary>
+    public (string ActiveName, string OtherName) GetDisplayNames()
+    {
+        try
+        {
+            if (NativeMethods.GetDisplayConfigBufferSizes(
+                    NativeMethods.QDC_ALL_PATHS,
+                    out uint pathCount,
+                    out uint modeCount) != 0 || pathCount == 0)
+            {
+                return (string.Empty, string.Empty);
+            }
+
+            var paths = new NativeMethods.DISPLAYCONFIG_PATH_INFO[pathCount];
+            var modes = new NativeMethods.DISPLAYCONFIG_MODE_INFO[modeCount];
+
+            if (NativeMethods.QueryDisplayConfig(
+                    NativeMethods.QDC_ALL_PATHS,
+                    ref pathCount,
+                    paths,
+                    ref modeCount,
+                    modes,
+                    IntPtr.Zero) != 0)
+            {
+                return (string.Empty, string.Empty);
+            }
+
+            // Aggregate active state per unique physical target (adapterId + targetId)
+            var targets = new Dictionary<(uint LowPart, int HighPart, uint TargetId), (NativeMethods.LUID AdapterId, uint TargetId, bool IsActive, uint OutputTech)>();
+            var targetOrder = new List<(uint LowPart, int HighPart, uint TargetId)>();
+
+            for (int i = 0; i < pathCount; i++)
+            {
+                var path = paths[i];
+                if (!path.targetInfo.targetAvailable)
+                    continue;
+
+                var key = (path.targetInfo.adapterId.LowPart, path.targetInfo.adapterId.HighPart, path.targetInfo.id);
+                bool isActive = (path.flags & NativeMethods.DISPLAYCONFIG_PATH_ACTIVE) != 0;
+
+                if (targets.TryGetValue(key, out var existing))
+                {
+                    if (isActive && !existing.IsActive)
+                    {
+                        targets[key] = (existing.AdapterId, existing.TargetId, true, existing.OutputTech);
+                    }
+                }
+                else
+                {
+                    targets[key] = (path.targetInfo.adapterId, path.targetInfo.id, isActive, path.targetInfo.outputTechnology);
+                    targetOrder.Add(key);
+                }
+            }
+
+            var activeNames = new List<string>();
+            var inactiveNames = new List<string>();
+
+            foreach (var key in targetOrder)
+            {
+                var info = targets[key];
+                var request = new NativeMethods.DISPLAYCONFIG_TARGET_DEVICE_NAME
+                {
+                    header = new NativeMethods.DISPLAYCONFIG_DEVICE_INFO_HEADER
+                    {
+                        type = NativeMethods.DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,
+                        size = (uint)Marshal.SizeOf<NativeMethods.DISPLAYCONFIG_TARGET_DEVICE_NAME>(),
+                        adapterId = info.AdapterId,
+                        id = info.TargetId
+                    }
+                };
+
+                if (NativeMethods.DisplayConfigGetDeviceInfo(ref request) != 0)
+                    continue;
+
+                string friendlyName = request.monitorFriendlyDeviceName?.Trim() ?? string.Empty;
+                if (string.IsNullOrEmpty(friendlyName) &&
+                    info.OutputTech == NativeMethods.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL)
+                {
+                    friendlyName = "Internal Display";
+                }
+
+                if (string.IsNullOrEmpty(friendlyName))
+                    continue;
+
+                if (info.IsActive)
+                    activeNames.Add(friendlyName);
+                else
+                    inactiveNames.Add(friendlyName);
+            }
+
+            string activeName = activeNames.FirstOrDefault() ?? string.Empty;
+            string otherName = inactiveNames.FirstOrDefault()
+                ?? activeNames.Skip(1).FirstOrDefault()
+                ?? string.Empty;
+
+            return (activeName, otherName);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"GetDisplayNames error: {ex.Message}");
+            return (string.Empty, string.Empty);
+        }
+    }
+
     private static List<NativeMethods.DEVMODE> GetMatchingModes(string? deviceName, out NativeMethods.DEVMODE current)
     {
         current = new NativeMethods.DEVMODE();

@@ -85,6 +85,42 @@ public partial class MainWindow : FluentWindow
         // Update refresh rate
         int hz = _displayService.GetCurrentRefreshRate();
         CurrentHzText.Text = $"{hz} Hz";
+
+        // Update monitor friendly names
+        UpdateDisplayNames(mode);
+    }
+
+    private void UpdateDisplayNames(DisplayMode currentMode)
+    {
+        var otherMode = currentMode == DisplayMode.Primary ? DisplayMode.Secondary : DisplayMode.Primary;
+        var (activeName, otherName) = _displayService.GetDisplayNames();
+
+        _settingsService.UpdateDisplayName(currentMode, activeName);
+        _settingsService.UpdateDisplayName(otherMode, otherName);
+
+        string primaryName = _settingsService.GetDisplayName(DisplayMode.Primary);
+        string externalName = _settingsService.GetDisplayName(DisplayMode.Secondary);
+        string currentName = currentMode == DisplayMode.Primary ? primaryName : externalName;
+
+        SetDisplayNameLabel(PrimaryDisplayNameText, primaryName);
+        SetDisplayNameLabel(ExternalDisplayNameText, externalName);
+        SetDisplayNameLabel(CurrentDisplayNameText, currentName);
+    }
+
+    private static void SetDisplayNameLabel(Wpf.Ui.Controls.TextBlock label, string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            label.Text = string.Empty;
+            label.ToolTip = null;
+            label.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            label.Text = name;
+            label.ToolTip = name;
+            label.Visibility = Visibility.Visible;
+        }
     }
 
     private void LoadAudioDevices()
