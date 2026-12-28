@@ -185,15 +185,16 @@ public class TrayService : IDisposable
 
     private static Icon CreateCustomIcon(int hz = 0)
     {
-        // Create a 256x256 icon for crisp display on high DPI screens (4K)
-        // Windows will scale it down as needed for lower DPI
+        // Create a 256x256 icon at a fixed 96 DPI so text size never scales with monitor DPI
         const int size = 256;
         using var bitmap = new Bitmap(size, size);
+        bitmap.SetResolution(96f, 96f);
         using var g = Graphics.FromImage(bitmap);
         
         g.SmoothingMode = SmoothingMode.HighQuality;
-        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+        g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.Clear(Color.Transparent);
 
         // Colors - cyan/teal accent
@@ -202,25 +203,27 @@ public class TrayService : IDisposable
         
         using var accentBrush = new SolidBrush(accentColor);
         using var darkBrush = new SolidBrush(darkColor);
-        using var accentPen = new Pen(accentColor, 12f);  // Scaled up stroke
+        using var accentPen = new Pen(accentColor, 14f);
 
         // Background circle
         g.FillEllipse(darkBrush, 8, 8, 240, 240);
         g.DrawEllipse(accentPen, 8, 8, 240, 240);
 
-        // Hz value text - adjust size based on digit count
+        // Use GraphicsUnit.Pixel so the font size is strictly in bitmap pixels, completely DPI-independent
         string text = hz > 0 ? hz.ToString() : "Hz";
-        float fontSize = text.Length >= 3 ? 56f : (text.Length == 2 ? 72f : 80f);
-        
-        // Use monospace font for consistent character width
-        using var font = new Font("Consolas", fontSize, System.Drawing.FontStyle.Bold);
-        
-        // Measure and center
-        var textSize = g.MeasureString(text, font);
-        float x = (size - textSize.Width) / 2f;
-        float y = (size - textSize.Height) / 2f;
-        
-        g.DrawString(text, font, accentBrush, x, y);
+        float fontSize = text.Length >= 3 ? 86f : (text.Length == 2 ? 112f : 124f);
+
+        using var font = new Font("Consolas", fontSize, System.Drawing.FontStyle.Bold, GraphicsUnit.Pixel);
+        using var sf = new StringFormat(StringFormat.GenericTypographic)
+        {
+            Alignment = StringAlignment.Center,
+            LineAlignment = StringAlignment.Center,
+            FormatFlags = StringFormatFlags.NoWrap
+        };
+
+        // Center inside the circle (slight vertical nudge for numeric cap-height optical centering)
+        var textRect = new RectangleF(0, 6, size, size);
+        g.DrawString(text, font, accentBrush, textRect, sf);
 
         // Convert to icon
         IntPtr hIcon = bitmap.GetHicon();

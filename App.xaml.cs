@@ -203,12 +203,21 @@ public partial class App : System.Windows.Application
         var rates = _displayService.GetAvailableRefreshRates();
         _settingsService.UpdateAvailableHz(targetMode, rates);
 
-        var (activeName, otherName) = _displayService.GetDisplayNames();
-        _settingsService.UpdateDisplayName(targetMode, activeName);
-        _settingsService.UpdateDisplayName(otherMode, otherName);
+        var (width, height) = _displayService.GetCurrentResolution();
+        _settingsService.UpdateResolution(targetMode, width, height);
+
+        var (activeTarget, otherTarget) = _displayService.GetDisplayTargets();
+        _settingsService.UpdateDisplayName(targetMode, activeTarget.Name);
+        _settingsService.UpdateConnector(targetMode, activeTarget.Connector);
+        _settingsService.UpdateDisplayName(otherMode, otherTarget.Name);
+        _settingsService.UpdateConnector(otherMode, otherTarget.Connector);
 
         if (_colorService is { IsAvailable: true })
         {
+            var (currentBpc, colorFormat) = _colorService.GetCurrentColorInfo();
+            _settingsService.UpdateLastColorDepth(targetMode, currentBpc);
+            _settingsService.UpdateColorFormat(targetMode, colorFormat);
+
             var colorDepths = _colorService.GetSupportedColorDepths();
             _settingsService.UpdateAvailableColorDepths(targetMode, colorDepths);
         }

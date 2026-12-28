@@ -131,6 +131,21 @@ public class DisplayService
     }
 
     /// <summary>
+    /// Gets the current active display resolution (width, height).
+    /// </summary>
+    public (int Width, int Height) GetCurrentResolution(string? deviceName = null)
+    {
+        var devMode = new NativeMethods.DEVMODE();
+        devMode.dmSize = (ushort)Marshal.SizeOf<NativeMethods.DEVMODE>();
+
+        if (NativeMethods.EnumDisplaySettingsW(deviceName, NativeMethods.ENUM_CURRENT_SETTINGS, ref devMode))
+        {
+            return ((int)devMode.dmPelsWidth, (int)devMode.dmPelsHeight);
+        }
+        return (0, 0);
+    }
+
+    /// <summary>
     /// Gets the target refresh rate that would be selected for the current resolution given a preferred Hz limit.
     /// </summary>
     public int GetTargetRefreshRate(string? deviceName = null, int preferredHz = 0)
@@ -151,12 +166,16 @@ public class DisplayService
         return GetTargetRefreshRate(deviceName, maxHzLimit);
     }
 
+    public sealed record DisplayTargetInfo(string Name, DisplayConnectorType Connector);
+
     /// <summary>
-    /// Queries connected monitor friendly names via the Windows CCD API.
-    /// Returns the currently active display name and the other connected display name (if available).
+    /// Queries connected monitor friendly names and connector types via the Windows CCD API.
+    /// Returns info for the currently active display and the other connected display (if available).
     /// </summary>
-    public (string ActiveName, string OtherName) GetDisplayNames()
+    public (DisplayTargetInfo Active, DisplayTargetInfo Other) GetDisplayTargets()
     {
+        var empty = new DisplayTargetInfo(string.Empty, DisplayConnectorType.Unknown);
+
         try
         {
             if (NativeMethods.GetDisplayConfigBufferSizes(
@@ -164,7 +183,7 @@ public class DisplayService
                     out uint pathCount,
                     out uint modeCount) != 0 || pathCount == 0)
             {
-                return (string.Empty, string.Empty);
+                return (empty, empty);
             }
 
             var paths = new NativeMethods.DISPLAYCONFIG_PATH_INFO[pathCount];
@@ -178,7 +197,7 @@ public class DisplayService
                     modes,
                     IntPtr.Zero) != 0)
             {
-                return (string.Empty, string.Empty);
+                return (empty, empty);
             }
 
             // Aggregate active state per unique physical target (adapterId + targetId)
@@ -208,8 +227,8 @@ public class DisplayService
                 }
             }
 
-            var activeNames = new List<string>();
-            var inactiveNames = new List<string>();
+            var activeTargets = new List<DisplayTargetInfo>();
+            var inactiveTargets = new List<DisplayTargetInfo>();
 
             foreach (var key in targetOrder)
             {
@@ -228,9 +247,9 @@ public class DisplayService
                 if (NativeMethods.DisplayConfigGetDeviceInfo(ref request) != 0)
                     continue;
 
+                var connector = MapOutputTechnology(info.OutputTech);
                 string friendlyName = request.monitorFriendlyDeviceName?.Trim() ?? string.Empty;
-                if (string.IsNullOrEmpty(friendlyName) &&
-                    info.OutputTech == NativeMethods.DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL)
+                if (string.IsNullOrEmpty(friendlyName) && connector == DisplayConnectorType.Internal)
                 {
                     friendlyName = "Internal Display";
                 }
@@ -238,25 +257,43 @@ public class DisplayService
                 if (string.IsNullOrEmpty(friendlyName))
                     continue;
 
+                var targetInfo = new DisplayTargetInfo(friendlyName, connector);
                 if (info.IsActive)
-                    activeNames.Add(friendlyName);
+                    activeTargets.Add(targetInfo);
                 else
-                    inactiveNames.Add(friendlyName);
+                    inactiveTargets.Add(targetInfo);
             }
 
-            string activeName = activeNames.FirstOrDefault() ?? string.Empty;
-            string otherName = inactiveNames.FirstOrDefault()
-                ?? activeNames.Skip(1).FirstOrDefault()
-                ?? string.Empty;
+            var active = activeTargets.FirstOrDefault() ?? empty;
+            var other = inactiveTargets.FirstOrDefault()
+                ?? activeTargets.Skip(1).FirstOrDefault()
+                ?? empty;
 
-            return (activeName, otherName);
+            return (active, other);
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"GetDisplayNames error: {ex.Message}");
-            return (string.Empty, string.Empty);
+            System.Diagnostics.Debug.WriteLine($"GetDisplayTargets error: {ex.Message}");
+            return (empty, empty);
         }
     }
+
+    /// <summary>
+    /// Queries connected monitor friendly names via the Windows CCD API.
+    /// </summary>
+    public (string ActiveName, string OtherName) GetDisplayNames()
+    {
+        var (active, other) = GetDisplayTargets();
+        return (active.Name, other.Name);
+    }
+
+    private static DisplayConnectorType MapOutputTechnology(uint outputTechnology) => outputTechnology switch
+    {
+        5 => DisplayConnectorType.Hdmi,                       // DISPLAYCONFIG_OUTPUT_TECHNOLOGY_HDMI
+        10 => DisplayConnectorType.DisplayPort,               // DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EXTERNAL
+        11 or 0x80000000 => DisplayConnectorType.Internal,    // DISPLAYPORT_EMBEDDED or INTERNAL
+        _ => DisplayConnectorType.Unknown
+    };
 
     private static List<NativeMethods.DEVMODE> GetMatchingModes(string? deviceName, out NativeMethods.DEVMODE current)
     {

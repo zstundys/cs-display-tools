@@ -135,16 +135,33 @@ public sealed class NvApiColorService : IDisposable
     /// </summary>
     public int GetCurrentColorDepth(string? gdiDeviceName = null)
     {
+        return GetCurrentColorInfo(gdiDeviceName).BitsPerChannel;
+    }
+
+    /// <summary>
+    /// Gets the current active display color depth (bpc) and normalized color format ("RGB", "YCbCr 4:4:4", etc.).
+    /// </summary>
+    public (int BitsPerChannel, string ColorFormat) GetCurrentColorInfo(string? gdiDeviceName = null)
+    {
         lock (_lock)
         {
             if (!IsAvailable || !TryGetActiveDisplayId(gdiDeviceName, out uint displayId))
-                return 0;
+                return (0, "RGB");
 
             var data = NV_COLOR_DATA_V4.Create(NV_COLOR_CMD_GET);
             if (_dispColorControl!(displayId, ref data) != 0)
-                return 0;
+                return (0, "RGB");
 
-            return NvBpcToBits(data.bpc);
+            string format = data.colorFormat switch
+            {
+                0 => "RGB",
+                1 => "YCbCr 4:2:2",
+                2 => "YCbCr 4:4:4",
+                3 => "YCbCr 4:2:0",
+                _ => "RGB"
+            };
+
+            return (NvBpcToBits(data.bpc), format);
         }
     }
 

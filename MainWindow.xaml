@@ -2,9 +2,9 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-        Title="DisplayRefreshRate" 
-        Height="560" Width="640"
-        MinHeight="500" MinWidth="560"
+        Title="DisplayRefreshRate"
+        Height="615" Width="880"
+        MinHeight="560" MinWidth="760"
         WindowStartupLocation="CenterScreen"
         ExtendsContentIntoTitleBar="True"
         WindowBackdropType="Mica">
@@ -24,304 +24,589 @@
 
         <!-- Main Content -->
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-            <StackPanel Margin="24,12,24,24">
-                
-                <!-- Header -->
-                <StackPanel Margin="0,0,0,20">
-                    <ui:TextBlock Text="DisplayRefreshRate" 
-                                  FontTypography="TitleLarge" 
-                                  Foreground="{ui:ThemeResource SystemAccentColorPrimaryBrush}"/>
-                    <ui:TextBlock Text="Display &amp; Audio Manager" 
-                                  FontTypography="Body"
-                                  Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}" 
-                                  Margin="0,4,0,0"/>
-                </StackPanel>
+            <Grid Margin="24,8,24,20">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-                <!-- Current Status Card -->
-                <ui:CardExpander IsExpanded="True" Margin="0,0,0,12">
-                    <ui:CardExpander.Header>
-                        <StackPanel>
-                            <ui:TextBlock Text="Current Status" FontTypography="BodyStrong"/>
-                            <ui:TextBlock Text="Display mode information" 
-                                          FontTypography="Caption"
-                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                    </ui:CardExpander.Header>
-                    <ui:CardExpander.Icon>
-                        <ui:SymbolIcon Symbol="Desktop24"/>
-                    </ui:CardExpander.Icon>
-                    
-                    <StackPanel Margin="0,8,0,0">
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Text="Refresh Rate:" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                <ui:TextBlock x:Name="CurrentHzText" 
-                                              Text="-- Hz" 
-                                              FontTypography="BodyStrong"
-                                              Foreground="{ui:ThemeResource SystemAccentColorPrimaryBrush}"
-                                              VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </Grid>
-                        <Grid x:Name="CurrentColorDepthRow" Margin="0,0,0,12" Visibility="Collapsed">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Text="Color Depth:" VerticalAlignment="Center"/>
-                            <ui:TextBlock x:Name="CurrentColorDepthText"
-                                          Grid.Column="1"
-                                          Text="--"
+                <!-- Top Header & Live Status Strip -->
+                <Grid Grid.Row="0" Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                        <ui:TextBlock Text="DisplayRefreshRate"
+                                      FontTypography="Title"
+                                      Foreground="{ui:ThemeResource SystemAccentColorPrimaryBrush}"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0" VerticalAlignment="Center">
+                            <Ellipse x:Name="LiveStatusDot"
+                                     Width="8" Height="8"
+                                     Fill="#22C55E"
+                                     VerticalAlignment="Center"
+                                     Margin="0,1,8,0"/>
+                            <ui:TextBlock x:Name="LiveStatusPrimaryText"
+                                          Text="Primary"
                                           FontTypography="BodyStrong"
                                           VerticalAlignment="Center"/>
-                        </Grid>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Text="Display Mode:" VerticalAlignment="Center"/>
-                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                                <ui:Badge x:Name="CurrentModeBadge" 
-                                          HorizontalAlignment="Left"
-                                          Appearance="Success">
-                                    <ui:TextBlock x:Name="CurrentModeText" Text="Primary" FontTypography="Body"/>
-                                </ui:Badge>
-                                <ui:TextBlock x:Name="CurrentDisplayNameText"
-                                              FontTypography="Body"
-                                              Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
-                                              VerticalAlignment="Center"
-                                              Margin="8,0,0,0"
-                                              Visibility="Collapsed"/>
-                            </StackPanel>
-                        </Grid>
+                            <ui:TextBlock x:Name="LiveStatusDetailsText"
+                                          Text=" · -- Hz"
+                                          FontTypography="Body"
+                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                          VerticalAlignment="Center"/>
+                        </StackPanel>
                     </StackPanel>
-                </ui:CardExpander>
 
-                <!-- Display Profiles Card -->
-                <ui:CardExpander IsExpanded="True" Margin="0,0,0,12">
-                    <ui:CardExpander.Header>
-                        <StackPanel>
-                            <ui:TextBlock Text="Display Profiles" FontTypography="BodyStrong"/>
-                            <ui:TextBlock Text="Audio output, preferred refresh rate, and color depth for each mode" 
-                                          FontTypography="Caption"
-                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                    </ui:CardExpander.Header>
-                    <ui:CardExpander.Icon>
-                        <ui:SymbolIcon Symbol="SlideSettings24"/>
-                    </ui:CardExpander.Icon>
-                    
-                    <StackPanel Margin="0,8,0,0">
-                        <!-- Column Headers -->
-                        <Grid Margin="0,0,0,8">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="125"/>
-                                <ColumnDefinition x:Name="HeaderColorDepthCol" Width="95"/>
-                            </Grid.ColumnDefinitions>
-                            <ui:TextBlock Text="Display" Grid.Column="0"
-                                          FontTypography="Caption"
-                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
-                            <ui:TextBlock Text="Audio Device" Grid.Column="1" 
-                                          FontTypography="Caption"
-                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
-                            <ui:TextBlock Text="Refresh Rate" Grid.Column="2" 
-                                          FontTypography="Caption"
-                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
-                            <ui:TextBlock x:Name="ColorDepthHeaderText"
-                                          Text="Color Depth" Grid.Column="3"
-                                          FontTypography="Caption"
-                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
-                        </Grid>
-                        
-                        <!-- Primary Display Row -->
-                        <Grid Margin="0,0,0,12">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="125"/>
-                                <ColumnDefinition x:Name="PrimaryColorDepthCol" Width="95"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-                                <ui:TextBlock Text="Primary" FontTypography="BodyStrong"/>
-                                <ui:TextBlock x:Name="PrimaryDisplayNameText"
-                                              FontTypography="Caption"
-                                              Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
-                                              TextTrimming="CharacterEllipsis"
-                                              Visibility="Collapsed"/>
-                            </StackPanel>
-                            <ComboBox x:Name="PrimaryAudioCombo" 
-                                      Grid.Column="1" 
-                                      Margin="0,0,10,0"
-                                      VerticalAlignment="Center"
-                                      SelectionChanged="PrimaryAudioCombo_SelectionChanged"/>
-                            <ComboBox x:Name="PrimaryRefreshRateCombo"
-                                      Grid.Column="2"
-                                      Margin="0,0,10,0"
-                                      VerticalAlignment="Center"
-                                      SelectionChanged="PrimaryRefreshRateCombo_SelectionChanged"/>
-                            <ComboBox x:Name="PrimaryColorDepthCombo"
-                                      Grid.Column="3"
-                                      VerticalAlignment="Center"
-                                      SelectionChanged="PrimaryColorDepthCombo_SelectionChanged"/>
-                        </Grid>
-                        
-                        <!-- External Display Row -->
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="120"/>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="125"/>
-                                <ColumnDefinition x:Name="ExternalColorDepthCol" Width="95"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel Grid.Column="0" VerticalAlignment="Center" Margin="0,0,12,0">
-                                <ui:TextBlock Text="External" FontTypography="BodyStrong"/>
-                                <ui:TextBlock x:Name="ExternalDisplayNameText"
-                                              FontTypography="Caption"
-                                              Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
-                                              TextTrimming="CharacterEllipsis"
-                                              Visibility="Collapsed"/>
-                            </StackPanel>
-                            <ComboBox x:Name="SecondaryAudioCombo" 
-                                      Grid.Column="1"
-                                      Margin="0,0,10,0"
-                                      VerticalAlignment="Center"
-                                      SelectionChanged="SecondaryAudioCombo_SelectionChanged"/>
-                            <ComboBox x:Name="ExternalRefreshRateCombo"
-                                      Grid.Column="2"
-                                      Margin="0,0,10,0"
-                                      VerticalAlignment="Center"
-                                      SelectionChanged="ExternalRefreshRateCombo_SelectionChanged"/>
-                            <ComboBox x:Name="ExternalColorDepthCombo"
-                                      Grid.Column="3"
-                                      VerticalAlignment="Center"
-                                      SelectionChanged="ExternalColorDepthCombo_SelectionChanged"/>
-                        </Grid>
-                    </StackPanel>
-                </ui:CardExpander>
-
-                <!-- Hotkeys Card -->
-                <ui:CardExpander IsExpanded="True" Margin="0,0,0,12">
-                    <ui:CardExpander.Header>
-                        <StackPanel>
-                            <ui:TextBlock Text="Keyboard Shortcuts" FontTypography="BodyStrong"/>
-                            <ui:TextBlock Text="Global hotkeys for quick actions" 
-                                          FontTypography="Caption"
-                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                    </ui:CardExpander.Header>
-                    <ui:CardExpander.Icon>
-                        <ui:SymbolIcon Symbol="Keyboard24"/>
-                    </ui:CardExpander.Icon>
-                    
-                    <Grid Margin="0,8,0,0">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto" SharedSizeGroup="ShortcutButtons"/>
-                        </Grid.ColumnDefinitions>
-                        
-                        <!-- Row 0: Set Preferred Refresh Rate -->
-                        <ui:TextBlock Grid.Row="0" Grid.Column="0" 
-                                      Text="Set Preferred Refresh Rate" 
-                                      VerticalAlignment="Center"
-                                      Margin="0,0,0,8"/>
-                        <ui:Button Grid.Row="0" Grid.Column="1"
-                                   Appearance="Secondary"
-                                   Margin="8,0,4,8"
-                                   Padding="8,7"
-                                   ToolTip="Restore default (Ctrl+Alt+F12)"
-                                   Click="RestoreSetMaxRefreshShortcut_Click"
-                                   Icon="{ui:SymbolIcon ArrowReset24}"/>
-                        <ui:Button x:Name="SetMaxRefreshShortcutButton" 
-                                   Grid.Row="0" Grid.Column="2"
-                                   Content="Ctrl+Alt+F12" 
-                                   Appearance="Secondary"
-                                   Click="SetMaxRefreshShortcut_Click"
-                                   HorizontalAlignment="Stretch"
-                                   Margin="0,0,0,8"/>
-                        
-                        <!-- Row 1: Toggle Display + Audio -->
-                        <StackPanel Grid.Row="1" Grid.Column="0" VerticalAlignment="Center">
-                            <ui:TextBlock Text="Toggle Display + Audio"/>
-                            <ui:TextBlock Text="Also: Back+Start on Xbox controller"
-                                          FontTypography="Caption"
-                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                        <ui:Button Grid.Row="1" Grid.Column="1"
-                                   Appearance="Secondary"
-                                   Margin="8,0,4,0"
-                                   Padding="8,7"
-                                   ToolTip="Restore default (Ctrl+Alt+F11)"
-                                   Click="RestoreToggleDisplayShortcut_Click"
-                                   Icon="{ui:SymbolIcon ArrowReset24}"/>
-                        <ui:Button x:Name="ToggleDisplayShortcutButton" 
-                                   Grid.Row="1" Grid.Column="2"
-                                   Content="Ctrl+Alt+F11" 
-                                   Appearance="Secondary"
-                                   Click="ToggleDisplayShortcut_Click"
-                                   HorizontalAlignment="Stretch"/>
-                    </Grid>
-                </ui:CardExpander>
-
-                <!-- Settings Card -->
-                <ui:CardExpander IsExpanded="True" Margin="0,0,0,12">
-                    <ui:CardExpander.Header>
-                        <StackPanel>
-                            <ui:TextBlock Text="Settings" FontTypography="BodyStrong"/>
-                            <ui:TextBlock Text="Application preferences" 
-                                          FontTypography="Caption"
-                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                    </ui:CardExpander.Header>
-                    <ui:CardExpander.Icon>
-                        <ui:SymbolIcon Symbol="Settings24"/>
-                    </ui:CardExpander.Icon>
-                    
-                    <Grid Margin="0,8,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel>
-                            <ui:TextBlock Text="Run on Startup" VerticalAlignment="Center"/>
-                            <ui:TextBlock Text="Start automatically when Windows starts" 
-                                          FontTypography="Caption"
-                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
-                        </StackPanel>
-                        <ui:ToggleSwitch x:Name="StartupToggle" 
-                                         Grid.Column="1" 
-                                         VerticalAlignment="Center"
-                                         Checked="StartupToggle_Toggled"
-                                         Unchecked="StartupToggle_Toggled"/>
-                    </Grid>
-                </ui:CardExpander>
-
-                <!-- Action Buttons -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,8,0,0">
-                    <ui:Button Content="Apply Preferred" 
-                               Icon="{ui:SymbolIcon Gauge24}"
-                               Appearance="Secondary"
-                               ToolTip="Apply preferred refresh rate and color depth for the active display"
-                               Click="SetMaxHz_Click" 
-                               Margin="0,0,12,0"/>
-                    <ui:Button Content="Toggle Display" 
+                    <ui:Button Grid.Column="1"
+                               Content="Toggle Display"
                                Icon="{ui:SymbolIcon DesktopArrowRight24}"
                                Appearance="Primary"
                                Foreground="White"
+                               VerticalAlignment="Center"
                                Click="ToggleDisplay_Click"/>
-                </StackPanel>
+                </Grid>
 
-            </StackPanel>
+                <!-- Side-by-Side Display Profile Cards -->
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="16"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <!-- PRIMARY DISPLAY CARD -->
+                    <Border x:Name="PrimaryCardBorder"
+                            Grid.Column="0"
+                            CornerRadius="10"
+                            Padding="18,16"
+                            BorderThickness="1.5"
+                            Background="{ui:ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ui:ThemeResource CardStrokeColorDefaultBrush}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Card Header -->
+                            <Grid Grid.Row="0" Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                    <ui:TextBlock Text="PRIMARY"
+                                                  FontSize="11"
+                                                  FontWeight="SemiBold"
+                                                  Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <ui:TextBlock x:Name="PrimaryDisplayNameText"
+                                                  Text="Primary Display"
+                                                  FontTypography="Subtitle"
+                                                  TextTrimming="CharacterEllipsis"
+                                                  Margin="0,1,0,0"/>
+                                    <ui:TextBlock x:Name="PrimaryMetaText"
+                                                  Text=""
+                                                  FontTypography="Caption"
+                                                  Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                  Margin="0,2,0,0"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                    <Border x:Name="PrimaryConnectorPill"
+                                            CornerRadius="4"
+                                            Padding="7,3"
+                                            Margin="0,0,6,0"
+                                            Background="{ui:ThemeResource SubtleFillColorSecondaryBrush}"
+                                            Visibility="Collapsed">
+                                        <ui:TextBlock x:Name="PrimaryConnectorText"
+                                                      FontSize="11"
+                                                      FontWeight="SemiBold"
+                                                      Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </Border>
+                                    <ui:Badge x:Name="PrimaryStatusBadge" Appearance="Success">
+                                        <ui:TextBlock x:Name="PrimaryStatusBadgeText" Text="Active" FontSize="11" FontWeight="SemiBold"/>
+                                    </ui:Badge>
+                                </StackPanel>
+                            </Grid>
+
+                            <Border Grid.Row="1" Height="1" Background="{ui:ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,0,0,12"/>
+
+                            <!-- Audio Device -->
+                            <StackPanel Grid.Row="2" Margin="0,0,0,12">
+                                <ui:TextBlock Text="Audio Device"
+                                              FontTypography="Caption"
+                                              Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                              Margin="0,0,0,5"/>
+                                <ComboBox x:Name="PrimaryAudioCombo"
+                                          HorizontalAlignment="Stretch"
+                                          SelectionChanged="PrimaryAudioCombo_SelectionChanged"/>
+                            </StackPanel>
+
+                            <!-- Refresh Rate & Color Depth -->
+                            <Grid Grid.Row="3" Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.25*"/>
+                                    <ColumnDefinition x:Name="PrimaryColorGapCol" Width="10"/>
+                                    <ColumnDefinition x:Name="PrimaryColorDepthCol" Width="0.85*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <ui:TextBlock Text="Refresh Rate"
+                                                  FontTypography="Caption"
+                                                  Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                  Margin="0,0,0,5"/>
+                                    <ComboBox x:Name="PrimaryRefreshRateCombo"
+                                              HorizontalAlignment="Stretch"
+                                              SelectionChanged="PrimaryRefreshRateCombo_SelectionChanged"/>
+                                </StackPanel>
+
+                                <StackPanel x:Name="PrimaryColorDepthPanel" Grid.Column="2">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                        <ui:TextBlock Text="Color Depth"
+                                                      FontTypography="Caption"
+                                                      Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                      VerticalAlignment="Center"/>
+                                        <ui:Button Appearance="Transparent"
+                                                   Padding="3,0"
+                                                   Margin="3,0,0,0"
+                                                   BorderThickness="0"
+                                                   Cursor="Hand"
+                                                   ToolTipService.InitialShowDelay="100"
+                                                   ToolTipService.ShowDuration="20000"
+                                                   ToolTip="10-bit eliminates 8-bit banding and matches native 10-bit OLED/TV panels. 12-bit looks identical while using +20% HDMI bandwidth. Click for visual comparison."
+                                                   Click="ColorDepthGuide_Click">
+                                            <ui:SymbolIcon Symbol="Info16"
+                                                           FontSize="12"
+                                                           Foreground="{ui:ThemeResource SystemAccentColorPrimaryBrush}"/>
+                                        </ui:Button>
+                                    </StackPanel>
+                                    <ComboBox x:Name="PrimaryColorDepthCombo"
+                                              HorizontalAlignment="Stretch"
+                                              SelectionChanged="PrimaryColorDepthCombo_SelectionChanged"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Bandwidth Meter Box -->
+                            <Border x:Name="PrimaryBandwidthBox"
+                                    Grid.Row="4"
+                                    CornerRadius="8"
+                                    Padding="12,10"
+                                    Background="{ui:ThemeResource SubtleFillColorSecondaryBrush}"
+                                    BorderBrush="{ui:ThemeResource ControlStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    ToolTipService.InitialShowDelay="150"
+                                    ToolTipService.ShowDuration="30000"
+                                    VerticalAlignment="Top">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBlock Text="Link Bandwidth"
+                                                      FontTypography="Caption"
+                                                      Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                      VerticalAlignment="Center"/>
+                                        <Border x:Name="PrimaryBandwidthBadge"
+                                                Grid.Column="1"
+                                                CornerRadius="4"
+                                                Padding="7,2"
+                                                Cursor="Help"
+                                                ToolTipService.InitialShowDelay="100"
+                                                ToolTipService.ShowDuration="30000"
+                                                Visibility="Collapsed">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <ui:TextBlock x:Name="PrimaryBandwidthBadgeText"
+                                                              FontSize="11"
+                                                              FontWeight="SemiBold"
+                                                              VerticalAlignment="Center"/>
+                                                <ui:SymbolIcon x:Name="PrimaryBandwidthBadgeIcon"
+                                                               Symbol="Info16"
+                                                               FontSize="11"
+                                                               Margin="4,0,0,0"
+                                                               VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <StackPanel x:Name="PrimaryBandwidthContent">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <ui:TextBlock x:Name="PrimaryBandwidthValueText"
+                                                          Text="-- Gbps"
+                                                          FontSize="18"
+                                                          FontWeight="SemiBold"/>
+                                            <ui:TextBlock x:Name="PrimaryBandwidthDeltaText"
+                                                          FontSize="12"
+                                                          FontWeight="SemiBold"
+                                                          Margin="8,0,0,0"
+                                                          VerticalAlignment="Center"
+                                                          Visibility="Collapsed"/>
+                                        </StackPanel>
+
+                                        <ui:TextBlock x:Name="PrimaryBandwidthSummaryText"
+                                                      Text=""
+                                                      FontSize="11.5"
+                                                      Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                      Margin="0,1,0,8"/>
+
+                                        <!-- Gauge Bar + Ticks -->
+                                        <Grid x:Name="PrimaryGaugeHost" Height="10" SizeChanged="PrimaryGaugeHost_SizeChanged">
+                                            <Border CornerRadius="5"
+                                                    Background="{ui:ThemeResource ControlFillColorSecondaryBrush}"/>
+                                            <Border x:Name="PrimaryGaugeFill"
+                                                    CornerRadius="5"
+                                                    HorizontalAlignment="Left"
+                                                    Width="0"
+                                                    Background="#22C55E"/>
+                                            <Canvas x:Name="PrimaryGaugeTicksCanvas" IsHitTestVisible="False"/>
+                                        </Grid>
+
+                                        <!-- Scale Labels -->
+                                        <Canvas x:Name="PrimaryGaugeLabelsCanvas" Height="16" Margin="0,4,0,0" IsHitTestVisible="False"/>
+                                    </StackPanel>
+
+                                    <ui:TextBlock x:Name="PrimaryBandwidthEmptyText"
+                                                  Text="Switch to this display once to calculate link bandwidth"
+                                                  FontTypography="Caption"
+                                                  Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                  TextWrapping="Wrap"
+                                                  Margin="0,4,0,2"
+                                                  Visibility="Collapsed"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Card Footer Action -->
+                            <ui:Button x:Name="PrimaryCardActionButton"
+                                       Grid.Row="5"
+                                       Content="Apply Preferred"
+                                       Icon="{ui:SymbolIcon Gauge24}"
+                                       Appearance="Secondary"
+                                       HorizontalAlignment="Stretch"
+                                       Margin="0,14,0,0"
+                                       Click="PrimaryCardAction_Click"/>
+                        </Grid>
+                    </Border>
+
+                    <!-- EXTERNAL DISPLAY CARD -->
+                    <Border x:Name="ExternalCardBorder"
+                            Grid.Column="2"
+                            CornerRadius="10"
+                            Padding="18,16"
+                            BorderThickness="1.5"
+                            Background="{ui:ThemeResource CardBackgroundFillColorDefaultBrush}"
+                            BorderBrush="{ui:ThemeResource CardStrokeColorDefaultBrush}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+
+                            <!-- Card Header -->
+                            <Grid Grid.Row="0" Margin="0,0,0,12">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,8,0">
+                                    <ui:TextBlock Text="EXTERNAL"
+                                                  FontSize="11"
+                                                  FontWeight="SemiBold"
+                                                  Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <ui:TextBlock x:Name="ExternalDisplayNameText"
+                                                  Text="External Display"
+                                                  FontTypography="Subtitle"
+                                                  TextTrimming="CharacterEllipsis"
+                                                  Margin="0,1,0,0"/>
+                                    <ui:TextBlock x:Name="ExternalMetaText"
+                                                  Text=""
+                                                  FontTypography="Caption"
+                                                  Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                  Margin="0,2,0,0"/>
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Top">
+                                    <Border x:Name="ExternalConnectorPill"
+                                            CornerRadius="4"
+                                            Padding="7,3"
+                                            Margin="0,0,6,0"
+                                            Background="{ui:ThemeResource SubtleFillColorSecondaryBrush}"
+                                            Visibility="Collapsed">
+                                        <ui:TextBlock x:Name="ExternalConnectorText"
+                                                      FontSize="11"
+                                                      FontWeight="SemiBold"
+                                                      Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
+                                    </Border>
+                                    <ui:Badge x:Name="ExternalStatusBadge" Appearance="Secondary">
+                                        <ui:TextBlock x:Name="ExternalStatusBadgeText" Text="Standby" FontSize="11" FontWeight="SemiBold"/>
+                                    </ui:Badge>
+                                </StackPanel>
+                            </Grid>
+
+                            <Border Grid.Row="1" Height="1" Background="{ui:ThemeResource DividerStrokeColorDefaultBrush}" Margin="0,0,0,12"/>
+
+                            <!-- Audio Device -->
+                            <StackPanel Grid.Row="2" Margin="0,0,0,12">
+                                <ui:TextBlock Text="Audio Device"
+                                              FontTypography="Caption"
+                                              Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                              Margin="0,0,0,5"/>
+                                <ComboBox x:Name="SecondaryAudioCombo"
+                                          HorizontalAlignment="Stretch"
+                                          SelectionChanged="SecondaryAudioCombo_SelectionChanged"/>
+                            </StackPanel>
+
+                            <!-- Refresh Rate & Color Depth -->
+                            <Grid Grid.Row="3" Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.25*"/>
+                                    <ColumnDefinition x:Name="ExternalColorGapCol" Width="10"/>
+                                    <ColumnDefinition x:Name="ExternalColorDepthCol" Width="0.85*"/>
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <ui:TextBlock Text="Refresh Rate"
+                                                  FontTypography="Caption"
+                                                  Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                  Margin="0,0,0,5"/>
+                                    <ComboBox x:Name="ExternalRefreshRateCombo"
+                                              HorizontalAlignment="Stretch"
+                                              SelectionChanged="ExternalRefreshRateCombo_SelectionChanged"/>
+                                </StackPanel>
+
+                                <StackPanel x:Name="ExternalColorDepthPanel" Grid.Column="2">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,5">
+                                        <ui:TextBlock Text="Color Depth"
+                                                      FontTypography="Caption"
+                                                      Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                      VerticalAlignment="Center"/>
+                                        <ui:Button Appearance="Transparent"
+                                                   Padding="3,0"
+                                                   Margin="3,0,0,0"
+                                                   BorderThickness="0"
+                                                   Cursor="Hand"
+                                                   ToolTipService.InitialShowDelay="100"
+                                                   ToolTipService.ShowDuration="20000"
+                                                   ToolTip="10-bit eliminates 8-bit banding and matches native 10-bit OLED/TV panels. 12-bit looks identical while using +20% HDMI bandwidth. Click for visual comparison."
+                                                   Click="ColorDepthGuide_Click">
+                                            <ui:SymbolIcon Symbol="Info16"
+                                                           FontSize="12"
+                                                           Foreground="{ui:ThemeResource SystemAccentColorPrimaryBrush}"/>
+                                        </ui:Button>
+                                    </StackPanel>
+                                    <ComboBox x:Name="ExternalColorDepthCombo"
+                                              HorizontalAlignment="Stretch"
+                                              SelectionChanged="ExternalColorDepthCombo_SelectionChanged"/>
+                                </StackPanel>
+                            </Grid>
+
+                            <!-- Bandwidth Meter Box -->
+                            <Border x:Name="ExternalBandwidthBox"
+                                    Grid.Row="4"
+                                    CornerRadius="8"
+                                    Padding="12,10"
+                                    Background="{ui:ThemeResource SubtleFillColorSecondaryBrush}"
+                                    BorderBrush="{ui:ThemeResource ControlStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    ToolTipService.InitialShowDelay="150"
+                                    ToolTipService.ShowDuration="30000"
+                                    VerticalAlignment="Top">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <ui:TextBlock Text="Link Bandwidth"
+                                                      FontTypography="Caption"
+                                                      Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                      VerticalAlignment="Center"/>
+                                        <Border x:Name="ExternalBandwidthBadge"
+                                                Grid.Column="1"
+                                                CornerRadius="4"
+                                                Padding="7,2"
+                                                Cursor="Help"
+                                                ToolTipService.InitialShowDelay="100"
+                                                ToolTipService.ShowDuration="30000"
+                                                Visibility="Collapsed">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <ui:TextBlock x:Name="ExternalBandwidthBadgeText"
+                                                              FontSize="11"
+                                                              FontWeight="SemiBold"
+                                                              VerticalAlignment="Center"/>
+                                                <ui:SymbolIcon x:Name="ExternalBandwidthBadgeIcon"
+                                                               Symbol="Info16"
+                                                               FontSize="11"
+                                                               Margin="4,0,0,0"
+                                                               VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+
+                                    <StackPanel x:Name="ExternalBandwidthContent">
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <ui:TextBlock x:Name="ExternalBandwidthValueText"
+                                                          Text="-- Gbps"
+                                                          FontSize="18"
+                                                          FontWeight="SemiBold"/>
+                                            <ui:TextBlock x:Name="ExternalBandwidthDeltaText"
+                                                          FontSize="12"
+                                                          FontWeight="SemiBold"
+                                                          Margin="8,0,0,0"
+                                                          VerticalAlignment="Center"
+                                                          Visibility="Collapsed"/>
+                                        </StackPanel>
+
+                                        <ui:TextBlock x:Name="ExternalBandwidthSummaryText"
+                                                      Text=""
+                                                      FontSize="11.5"
+                                                      Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                      Margin="0,1,0,8"/>
+
+                                        <!-- Gauge Bar + Ticks -->
+                                        <Grid x:Name="ExternalGaugeHost" Height="10" SizeChanged="ExternalGaugeHost_SizeChanged">
+                                            <Border CornerRadius="5"
+                                                    Background="{ui:ThemeResource ControlFillColorSecondaryBrush}"/>
+                                            <Border x:Name="ExternalGaugeFill"
+                                                    CornerRadius="5"
+                                                    HorizontalAlignment="Left"
+                                                    Width="0"
+                                                    Background="#22C55E"/>
+                                            <Canvas x:Name="ExternalGaugeTicksCanvas" IsHitTestVisible="False"/>
+                                        </Grid>
+
+                                        <!-- Scale Labels -->
+                                        <Canvas x:Name="ExternalGaugeLabelsCanvas" Height="16" Margin="0,4,0,0" IsHitTestVisible="False"/>
+                                    </StackPanel>
+
+                                    <ui:TextBlock x:Name="ExternalBandwidthEmptyText"
+                                                  Text="Switch to this display once to calculate link bandwidth"
+                                                  FontTypography="Caption"
+                                                  Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                  TextWrapping="Wrap"
+                                                  Margin="0,4,0,2"
+                                                  Visibility="Collapsed"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Card Footer Action -->
+                            <ui:Button x:Name="ExternalCardActionButton"
+                                       Grid.Row="5"
+                                       Content="Switch to External"
+                                       Icon="{ui:SymbolIcon DesktopArrowRight24}"
+                                       Appearance="Secondary"
+                                       HorizontalAlignment="Stretch"
+                                       Margin="0,14,0,0"
+                                       Click="ExternalCardAction_Click"/>
+                        </Grid>
+                    </Border>
+                </Grid>
+
+                <!-- Compact Unified Bottom Strip: Shortcuts & Run on Startup -->
+                <Border Grid.Row="2"
+                        CornerRadius="10"
+                        Padding="18,12"
+                        Margin="0,14,0,0"
+                        BorderThickness="1"
+                        Background="{ui:ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ui:ThemeResource CardStrokeColorDefaultBrush}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Shortcuts -->
+                        <Grid Grid.Column="0" VerticalAlignment="Center">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="Auto" SharedSizeGroup="ShortcutButtons"/>
+                            </Grid.ColumnDefinitions>
+
+                            <!-- Row 0: Apply Preferred -->
+                            <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,6">
+                                <ui:SymbolIcon Symbol="Keyboard24" FontSize="15" Margin="0,0,8,0" Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
+                                <ui:TextBlock Text="Apply Preferred Display" VerticalAlignment="Center" FontTypography="Body"/>
+                            </StackPanel>
+                            <ui:Button Grid.Row="0" Grid.Column="1"
+                                       Appearance="Secondary"
+                                       Margin="0,0,4,6"
+                                       Padding="6,5"
+                                       ToolTip="Restore default (Ctrl+Alt+F12)"
+                                       Click="RestoreSetMaxRefreshShortcut_Click"
+                                       Icon="{ui:SymbolIcon ArrowReset24}"/>
+                            <ui:Button x:Name="SetMaxRefreshShortcutButton"
+                                       Grid.Row="0" Grid.Column="2"
+                                       Content="Ctrl+Alt+F12"
+                                       Appearance="Secondary"
+                                       Padding="10,5"
+                                       Click="SetMaxRefreshShortcut_Click"
+                                       HorizontalAlignment="Stretch"
+                                       Margin="0,0,0,6"/>
+
+                            <!-- Row 1: Toggle Display + Audio -->
+                            <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                <ui:SymbolIcon Symbol="DesktopArrowRight24" FontSize="15" Margin="0,0,8,0" Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
+                                <ui:TextBlock Text="Toggle Display + Audio" VerticalAlignment="Center" FontTypography="Body"/>
+                                <ui:TextBlock Text=" · Xbox Back+Start / PS5 Share+Options"
+                                              VerticalAlignment="Center"
+                                              FontTypography="Caption"
+                                              Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                            <ui:Button Grid.Row="1" Grid.Column="1"
+                                       Appearance="Secondary"
+                                       Margin="0,0,4,0"
+                                       Padding="6,5"
+                                       ToolTip="Restore default (Ctrl+Alt+F11)"
+                                       Click="RestoreToggleDisplayShortcut_Click"
+                                       Icon="{ui:SymbolIcon ArrowReset24}"/>
+                            <ui:Button x:Name="ToggleDisplayShortcutButton"
+                                       Grid.Row="1" Grid.Column="2"
+                                       Content="Ctrl+Alt+F11"
+                                       Appearance="Secondary"
+                                       Padding="10,5"
+                                       Click="ToggleDisplayShortcut_Click"
+                                       HorizontalAlignment="Stretch"/>
+                        </Grid>
+
+                        <!-- Vertical Divider -->
+                        <Border Grid.Column="1"
+                                Width="1"
+                                Margin="20,2"
+                                Background="{ui:ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                        <!-- Run on Startup -->
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <StackPanel Margin="0,0,14,0" VerticalAlignment="Center">
+                                <ui:TextBlock Text="Run on Startup" FontTypography="BodyStrong"/>
+                                <ui:TextBlock Text="Start with Windows"
+                                              FontTypography="Caption"
+                                              Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"/>
+                            </StackPanel>
+                            <ui:ToggleSwitch x:Name="StartupToggle"
+                                             VerticalAlignment="Center"
+                                             Checked="StartupToggle_Toggled"
+                                             Unchecked="StartupToggle_Toggled"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
         </ScrollViewer>
     </Grid>
 </ui:FluentWindow>

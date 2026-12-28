@@ -25,6 +25,7 @@ A Windows system tray utility for managing display refresh rates and audio outpu
 | Shortcut | Action |
 |----------|--------|
 | `Back + Start` (Xbox / XInput) | Toggle between primary/external display + switch audio |
+| `Share (Create) + Options` (PS5 DualSense / PS4 DualShock 4, USB & Bluetooth) | Toggle between primary/external display + switch audio |
 
 ## Installation
 

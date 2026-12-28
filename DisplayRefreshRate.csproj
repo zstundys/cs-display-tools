@@ -11,8 +11,9 @@
     <Version>1.0.0</Version>
     <ApplicationIcon>app.ico</ApplicationIcon>
     
-    <!-- Per-Monitor V2 DPI awareness for proper scaling on display switch -->
-    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <!-- Per-Monitor V2 DPI awareness via embedded Win32 manifest (WPF) -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
     
     <!-- Single-file publish settings -->
     <PublishSingleFile>true</PublishSingleFile>
