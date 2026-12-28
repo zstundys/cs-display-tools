@@ -139,18 +139,18 @@ public sealed class NvApiColorService : IDisposable
     }
 
     /// <summary>
-    /// Gets the current active display color depth (bpc) and normalized color format ("RGB", "YCbCr 4:4:4", etc.).
+    /// Gets the current active display color depth (bpc), normalized color format, and dynamic range ("Full" or "Limited").
     /// </summary>
-    public (int BitsPerChannel, string ColorFormat) GetCurrentColorInfo(string? gdiDeviceName = null)
+    public (int BitsPerChannel, string ColorFormat, string DynamicRange) GetCurrentColorInfo(string? gdiDeviceName = null)
     {
         lock (_lock)
         {
             if (!IsAvailable || !TryGetActiveDisplayId(gdiDeviceName, out uint displayId))
-                return (0, "RGB");
+                return (0, "RGB", "Full");
 
             var data = NV_COLOR_DATA_V4.Create(NV_COLOR_CMD_GET);
             if (_dispColorControl!(displayId, ref data) != 0)
-                return (0, "RGB");
+                return (0, "RGB", "Full");
 
             string format = data.colorFormat switch
             {
@@ -161,14 +161,21 @@ public sealed class NvApiColorService : IDisposable
                 _ => "RGB"
             };
 
-            return (NvBpcToBits(data.bpc), format);
+            string dynamicRange = data.dynamicRange switch
+            {
+                1 => "Limited",
+                _ => "Full"
+            };
+
+            return (NvBpcToBits(data.bpc), format, dynamicRange);
         }
     }
 
     /// <summary>
-    /// Queries which standard color depths (12, 10, 8 bpc) are supported for the current display mode.
+    /// Queries which standard color depths (12, 10, 8 bpc) are supported for the current display mode,
+    /// capped by the monitor's EDID maximum bit depth when known.
     /// </summary>
-    public List<int> GetSupportedColorDepths(string? gdiDeviceName = null)
+    public List<int> GetSupportedColorDepths(string? gdiDeviceName = null, int maxEdidBpc = 0)
     {
         lock (_lock)
         {
@@ -180,12 +187,17 @@ public sealed class NvApiColorService : IDisposable
             if (_dispColorControl!(displayId, ref current) != 0)
                 return supported;
 
+            int cap = maxEdidBpc >= 8 ? maxEdidBpc : 12;
             int[] candidates = [12, 10, 8];
             foreach (int bits in candidates)
             {
+                if (bits > cap)
+                    continue;
+
                 var test = current;
                 test.cmd = NV_COLOR_CMD_IS_SUPPORTED_COLOR;
                 test.bpc = BitsToNvBpc(bits);
+                test.colorSelectionPolicy = NV_COLOR_SELECTION_POLICY_USER;
 
                 if (_dispColorControl(displayId, ref test) == 0)
                 {

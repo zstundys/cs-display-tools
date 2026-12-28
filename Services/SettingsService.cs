@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Windows.Input;
 using DisplayRefreshRate.Native;
@@ -74,6 +75,15 @@ public class SettingsService
 
     public int PrimaryLastColorDepth { get; set; } = 0;
     public int ExternalLastColorDepth { get; set; } = 0;
+
+    public string PrimaryDynamicRange { get; set; } = "Full";
+    public string ExternalDynamicRange { get; set; } = "Full";
+
+    public bool? PrimaryHdr { get; set; }
+    public bool? ExternalHdr { get; set; }
+
+    public double PrimaryBlankingFactor { get; set; } = 0;
+    public double ExternalBlankingFactor { get; set; } = 0;
 
     // Default shortcuts (defined out-of-the-box)
     public Key SetMaxRefreshShortcutKey { get; set; } = Key.F12;
@@ -187,10 +197,72 @@ public class SettingsService
         return true;
     }
 
+    public string GetDynamicRange(DisplayMode mode) =>
+        mode == DisplayMode.Secondary ? ExternalDynamicRange : PrimaryDynamicRange;
+
+    public bool UpdateDynamicRange(DisplayMode mode, string? dynamicRange)
+    {
+        string normalized = string.Equals(dynamicRange, "Limited", StringComparison.OrdinalIgnoreCase)
+            ? "Limited"
+            : "Full";
+
+        string existing = mode == DisplayMode.Secondary ? ExternalDynamicRange : PrimaryDynamicRange;
+        if (string.Equals(existing, normalized, StringComparison.Ordinal))
+            return false;
+
+        if (mode == DisplayMode.Secondary)
+            ExternalDynamicRange = normalized;
+        else
+            PrimaryDynamicRange = normalized;
+
+        Save();
+        return true;
+    }
+
+    public bool? GetHdrEnabled(DisplayMode mode) =>
+        mode == DisplayMode.Secondary ? ExternalHdr : PrimaryHdr;
+
+    public bool UpdateHdrEnabled(DisplayMode mode, bool hdrEnabled)
+    {
+        bool? existing = mode == DisplayMode.Secondary ? ExternalHdr : PrimaryHdr;
+        if (existing == hdrEnabled)
+            return false;
+
+        if (mode == DisplayMode.Secondary)
+            ExternalHdr = hdrEnabled;
+        else
+            PrimaryHdr = hdrEnabled;
+
+        Save();
+        return true;
+    }
+
+    public double GetBlankingFactor(DisplayMode mode) =>
+        mode == DisplayMode.Secondary ? ExternalBlankingFactor : PrimaryBlankingFactor;
+
+    public bool UpdateBlankingFactor(DisplayMode mode, double blankingFactor)
+    {
+        if (blankingFactor < 1.0 || blankingFactor > 1.65)
+            return false;
+
+        double rounded = Math.Round(blankingFactor, 4);
+        double existing = mode == DisplayMode.Secondary ? ExternalBlankingFactor : PrimaryBlankingFactor;
+        if (Math.Abs(existing - rounded) < 0.0005)
+            return false;
+
+        if (mode == DisplayMode.Secondary)
+            ExternalBlankingFactor = rounded;
+        else
+            PrimaryBlankingFactor = rounded;
+
+        Save();
+        return true;
+    }
+
     public bool UpdateAvailableColorDepths(DisplayMode mode, IEnumerable<int> depths)
     {
         var normalized = depths
-            .Where(bpc => bpc >= 6)
+            .Where(IsValidColorDepth)
             .Distinct()
             .OrderByDescending(bpc => bpc)
             .ToList();
@@ -202,16 +274,30 @@ public class SettingsService
             ? ExternalAvailableColorDepths
             : PrimaryAvailableColorDepths;
 
-        if (existing.SequenceEqual(normalized))
-            return false;
+        bool changed = !existing.SequenceEqual(normalized);
+        if (changed)
+        {
+            if (mode == DisplayMode.Secondary)
+                ExternalAvailableColorDepths = normalized;
+            else
+                PrimaryAvailableColorDepths = normalized;
+        }
 
-        if (mode == DisplayMode.Secondary)
-            ExternalAvailableColorDepths = normalized;
-        else
-            PrimaryAvailableColorDepths = normalized;
+        // If a saved preferred color depth is no longer supported by this display, reset it to Auto (0)
+        int saved = GetPreferredColorDepth(mode);
+        if (saved > 0 && !normalized.Contains(saved))
+        {
+            if (mode == DisplayMode.Secondary)
+                ExternalColorDepth = 0;
+            else
+                PrimaryColorDepth = 0;
+            changed = true;
+        }
 
-        Save();
-        return true;
+        if (changed)
+            Save();
+
+        return changed;
     }
 
     public bool UpdateDisplayName(DisplayMode mode, string? displayName)
@@ -261,6 +347,16 @@ public class SettingsService
     }
 
     /// <summary>
+    /// Reads an INI string safely using the exact character length returned by GetPrivateProfileStringW.
+    /// </summary>
+    private string ReadIni(string section, string key, string defaultValue = "")
+    {
+        char[] buffer = new char[512];
+        uint len = NativeMethods.GetPrivateProfileStringW(section, key, defaultValue, buffer, (uint)buffer.Length, _configPath);
+        return len > 0 ? new string(buffer, 0, (int)len) : string.Empty;
+    }
+
+    /// <summary>
     /// Loads settings from the INI file.
     /// </summary>
     public void Load()
@@ -269,85 +365,74 @@ public class SettingsService
         {
             if (_loaded) return;
 
-            char[] buffer = new char[512];
+            PrimaryDevice = ReadIni("Audio", "Primary");
+            SecondaryDevice = ReadIni("Audio", "Secondary");
 
-            NativeMethods.GetPrivateProfileStringW("Audio", "Primary", "", buffer, (uint)buffer.Length, _configPath);
-            PrimaryDevice = new string(buffer).TrimEnd('\0');
-
-            NativeMethods.GetPrivateProfileStringW("Audio", "Secondary", "", buffer, (uint)buffer.Length, _configPath);
-            SecondaryDevice = new string(buffer).TrimEnd('\0');
-
-            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryMaxHz", "0", buffer, (uint)buffer.Length, _configPath);
-            string primaryMaxHzStr = new string(buffer).TrimEnd('\0');
-            if (int.TryParse(primaryMaxHzStr, out int primaryMaxHz) && primaryMaxHz >= 0)
-            {
+            if (int.TryParse(ReadIni("Display", "PrimaryMaxHz", "0"), out int primaryMaxHz) && primaryMaxHz >= 0)
                 PrimaryMaxHz = primaryMaxHz;
-            }
 
-            NativeMethods.GetPrivateProfileStringW("Display", "ExternalMaxHz", "119", buffer, (uint)buffer.Length, _configPath);
-            string externalMaxHzStr = new string(buffer).TrimEnd('\0');
-            if (int.TryParse(externalMaxHzStr, out int externalMaxHz) && externalMaxHz >= 0)
-            {
+            if (int.TryParse(ReadIni("Display", "ExternalMaxHz", "119"), out int externalMaxHz) && externalMaxHz >= 0)
                 ExternalMaxHz = externalMaxHz;
-            }
 
-            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryAvailableHz", "", buffer, (uint)buffer.Length, _configPath);
-            PrimaryAvailableHz = ParseHzList(new string(buffer).TrimEnd('\0'));
+            PrimaryAvailableHz = ParseHzList(ReadIni("Display", "PrimaryAvailableHz"));
+            ExternalAvailableHz = ParseHzList(ReadIni("Display", "ExternalAvailableHz"));
 
-            NativeMethods.GetPrivateProfileStringW("Display", "ExternalAvailableHz", "", buffer, (uint)buffer.Length, _configPath);
-            ExternalAvailableHz = ParseHzList(new string(buffer).TrimEnd('\0'));
+            PrimaryDisplayName = ReadIni("Display", "PrimaryName");
+            ExternalDisplayName = ReadIni("Display", "ExternalName");
 
-            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryName", "", buffer, (uint)buffer.Length, _configPath);
-            PrimaryDisplayName = new string(buffer).TrimEnd('\0');
-
-            NativeMethods.GetPrivateProfileStringW("Display", "ExternalName", "", buffer, (uint)buffer.Length, _configPath);
-            ExternalDisplayName = new string(buffer).TrimEnd('\0');
-
-            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryColorDepth", "0", buffer, (uint)buffer.Length, _configPath);
-            if (int.TryParse(new string(buffer).TrimEnd('\0'), out int primaryColorDepth) && primaryColorDepth >= 0)
+            if (int.TryParse(ReadIni("Display", "PrimaryColorDepth", "0"), out int primaryColorDepth) &&
+                (primaryColorDepth == 0 || IsValidColorDepth(primaryColorDepth)))
             {
                 PrimaryColorDepth = primaryColorDepth;
             }
 
-            NativeMethods.GetPrivateProfileStringW("Display", "ExternalColorDepth", "0", buffer, (uint)buffer.Length, _configPath);
-            if (int.TryParse(new string(buffer).TrimEnd('\0'), out int externalColorDepth) && externalColorDepth >= 0)
+            if (int.TryParse(ReadIni("Display", "ExternalColorDepth", "0"), out int externalColorDepth) &&
+                (externalColorDepth == 0 || IsValidColorDepth(externalColorDepth)))
             {
                 ExternalColorDepth = externalColorDepth;
             }
 
-            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryAvailableColorDepths", "", buffer, (uint)buffer.Length, _configPath);
-            PrimaryAvailableColorDepths = ParseHzList(new string(buffer).TrimEnd('\0'));
+            PrimaryAvailableColorDepths = ParseColorDepthList(ReadIni("Display", "PrimaryAvailableColorDepths"));
+            ExternalAvailableColorDepths = ParseColorDepthList(ReadIni("Display", "ExternalAvailableColorDepths"));
 
-            NativeMethods.GetPrivateProfileStringW("Display", "ExternalAvailableColorDepths", "", buffer, (uint)buffer.Length, _configPath);
-            ExternalAvailableColorDepths = ParseHzList(new string(buffer).TrimEnd('\0'));
+            PrimaryResolution = ReadIni("Display", "PrimaryResolution");
+            ExternalResolution = ReadIni("Display", "ExternalResolution");
 
-            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryResolution", "", buffer, (uint)buffer.Length, _configPath);
-            PrimaryResolution = new string(buffer).TrimEnd('\0');
-
-            NativeMethods.GetPrivateProfileStringW("Display", "ExternalResolution", "", buffer, (uint)buffer.Length, _configPath);
-            ExternalResolution = new string(buffer).TrimEnd('\0');
-
-            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryConnector", "", buffer, (uint)buffer.Length, _configPath);
-            if (Enum.TryParse<DisplayConnectorType>(new string(buffer).TrimEnd('\0'), true, out var primaryConn))
+            if (Enum.TryParse<DisplayConnectorType>(ReadIni("Display", "PrimaryConnector"), true, out var primaryConn))
                 PrimaryConnector = primaryConn;
 
-            NativeMethods.GetPrivateProfileStringW("Display", "ExternalConnector", "", buffer, (uint)buffer.Length, _configPath);
-            if (Enum.TryParse<DisplayConnectorType>(new string(buffer).TrimEnd('\0'), true, out var externalConn))
+            if (Enum.TryParse<DisplayConnectorType>(ReadIni("Display", "ExternalConnector"), true, out var externalConn))
                 ExternalConnector = externalConn;
 
-            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryColorFormat", "RGB", buffer, (uint)buffer.Length, _configPath);
-            PrimaryColorFormat = BandwidthCalculator.NormalizeColorFormat(new string(buffer).TrimEnd('\0'));
+            PrimaryColorFormat = BandwidthCalculator.NormalizeColorFormat(ReadIni("Display", "PrimaryColorFormat", "RGB"));
+            ExternalColorFormat = BandwidthCalculator.NormalizeColorFormat(ReadIni("Display", "ExternalColorFormat", "RGB"));
 
-            NativeMethods.GetPrivateProfileStringW("Display", "ExternalColorFormat", "RGB", buffer, (uint)buffer.Length, _configPath);
-            ExternalColorFormat = BandwidthCalculator.NormalizeColorFormat(new string(buffer).TrimEnd('\0'));
-
-            NativeMethods.GetPrivateProfileStringW("Display", "PrimaryLastColorDepth", "0", buffer, (uint)buffer.Length, _configPath);
-            if (int.TryParse(new string(buffer).TrimEnd('\0'), out int primaryLastBpc) && primaryLastBpc >= 0)
+            if (int.TryParse(ReadIni("Display", "PrimaryLastColorDepth", "0"), out int primaryLastBpc) &&
+                (primaryLastBpc == 0 || IsValidColorDepth(primaryLastBpc)))
+            {
                 PrimaryLastColorDepth = primaryLastBpc;
+            }
 
-            NativeMethods.GetPrivateProfileStringW("Display", "ExternalLastColorDepth", "0", buffer, (uint)buffer.Length, _configPath);
-            if (int.TryParse(new string(buffer).TrimEnd('\0'), out int externalLastBpc) && externalLastBpc >= 0)
+            if (int.TryParse(ReadIni("Display", "ExternalLastColorDepth", "0"), out int externalLastBpc) &&
+                (externalLastBpc == 0 || IsValidColorDepth(externalLastBpc)))
+            {
                 ExternalLastColorDepth = externalLastBpc;
+            }
+
+            PrimaryDynamicRange = string.Equals(ReadIni("Display", "PrimaryDynamicRange", "Full"), "Limited", StringComparison.OrdinalIgnoreCase) ? "Limited" : "Full";
+            ExternalDynamicRange = string.Equals(ReadIni("Display", "ExternalDynamicRange", "Full"), "Limited", StringComparison.OrdinalIgnoreCase) ? "Limited" : "Full";
+
+            if (bool.TryParse(ReadIni("Display", "PrimaryHdr"), out bool primaryHdr))
+                PrimaryHdr = primaryHdr;
+
+            if (bool.TryParse(ReadIni("Display", "ExternalHdr"), out bool externalHdr))
+                ExternalHdr = externalHdr;
+
+            if (double.TryParse(ReadIni("Display", "PrimaryBlankingFactor", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out double pBlank) && pBlank >= 1.0 && pBlank <= 1.65)
+                PrimaryBlankingFactor = pBlank;
+
+            if (double.TryParse(ReadIni("Display", "ExternalBlankingFactor", "0"), NumberStyles.Float, CultureInfo.InvariantCulture, out double eBlank) && eBlank >= 1.0 && eBlank <= 1.65)
+                ExternalBlankingFactor = eBlank;
 
             // Load Shortcuts
             LoadShortcut("SetMaxRefresh", k => SetMaxRefreshShortcutKey = k, m => SetMaxRefreshShortcutModifiers = m);
@@ -359,17 +444,13 @@ public class SettingsService
 
     private void LoadShortcut(string prefix, Action<Key> setKey, Action<ModifierKeys> setModifiers)
     {
-        char[] buffer = new char[256];
-
-        NativeMethods.GetPrivateProfileStringW("Shortcuts", $"{prefix}Key", "", buffer, (uint)buffer.Length, _configPath);
-        string keyStr = new string(buffer).TrimEnd('\0');
+        string keyStr = ReadIni("Shortcuts", $"{prefix}Key");
         if (!string.IsNullOrEmpty(keyStr) && Enum.TryParse<Key>(keyStr, out var key))
         {
             setKey(key);
         }
 
-        NativeMethods.GetPrivateProfileStringW("Shortcuts", $"{prefix}Modifiers", "", buffer, (uint)buffer.Length, _configPath);
-        string modStr = new string(buffer).TrimEnd('\0');
+        string modStr = ReadIni("Shortcuts", $"{prefix}Modifiers");
         if (!string.IsNullOrEmpty(modStr) && Enum.TryParse<ModifierKeys>(modStr, out var modifiers))
         {
             setModifiers(modifiers);
@@ -403,6 +484,12 @@ public class SettingsService
             NativeMethods.WritePrivateProfileStringW("Display", "ExternalColorFormat", ExternalColorFormat, _configPath);
             NativeMethods.WritePrivateProfileStringW("Display", "PrimaryLastColorDepth", PrimaryLastColorDepth.ToString(), _configPath);
             NativeMethods.WritePrivateProfileStringW("Display", "ExternalLastColorDepth", ExternalLastColorDepth.ToString(), _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "PrimaryDynamicRange", PrimaryDynamicRange, _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "ExternalDynamicRange", ExternalDynamicRange, _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "PrimaryHdr", PrimaryHdr?.ToString() ?? "", _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "ExternalHdr", ExternalHdr?.ToString() ?? "", _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "PrimaryBlankingFactor", PrimaryBlankingFactor.ToString("F4", CultureInfo.InvariantCulture), _configPath);
+            NativeMethods.WritePrivateProfileStringW("Display", "ExternalBlankingFactor", ExternalBlankingFactor.ToString("F4", CultureInfo.InvariantCulture), _configPath);
 
             // Save Shortcuts
             NativeMethods.WritePrivateProfileStringW("Shortcuts", "SetMaxRefreshKey", SetMaxRefreshShortcutKey.ToString(), _configPath);
@@ -428,6 +515,22 @@ public class SettingsService
         }
 
         return (0, 0);
+    }
+
+    private static bool IsValidColorDepth(int bpc) => bpc is 8 or 10 or 12;
+
+    private static List<int> ParseColorDepthList(string csv)
+    {
+        if (string.IsNullOrWhiteSpace(csv))
+            return new List<int>();
+
+        return csv
+            .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(part => int.TryParse(part, out int bpc) ? bpc : 0)
+            .Where(IsValidColorDepth)
+            .Distinct()
+            .OrderByDescending(bpc => bpc)
+            .ToList();
     }
 
     private static List<int> ParseHzList(string csv)

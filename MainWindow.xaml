@@ -3,8 +3,8 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
         Title="DisplayRefreshRate"
-        Height="615" Width="880"
-        MinHeight="560" MinWidth="760"
+        Height="645" Width="880"
+        MinHeight="590" MinWidth="760"
         WindowStartupLocation="CenterScreen"
         ExtendsContentIntoTitleBar="True"
         WindowBackdropType="Mica">
@@ -242,6 +242,12 @@
                                                           Text="-- Gbps"
                                                           FontSize="18"
                                                           FontWeight="SemiBold"/>
+                                            <ui:TextBlock x:Name="PrimaryBandwidthDscText"
+                                                          FontSize="11.5"
+                                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                          Margin="8,0,0,0"
+                                                          VerticalAlignment="Center"
+                                                          Visibility="Collapsed"/>
                                             <ui:TextBlock x:Name="PrimaryBandwidthDeltaText"
                                                           FontSize="12"
                                                           FontWeight="SemiBold"
@@ -254,22 +260,32 @@
                                                       Text=""
                                                       FontSize="11.5"
                                                       Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
-                                                      Margin="0,1,0,8"/>
+                                                      Margin="0,1,0,9"/>
 
-                                        <!-- Gauge Bar + Ticks -->
-                                        <Grid x:Name="PrimaryGaugeHost" Height="10" SizeChanged="PrimaryGaugeHost_SizeChanged">
-                                            <Border CornerRadius="5"
-                                                    Background="{ui:ThemeResource ControlFillColorSecondaryBrush}"/>
-                                            <Border x:Name="PrimaryGaugeFill"
-                                                    CornerRadius="5"
-                                                    HorizontalAlignment="Left"
-                                                    Width="0"
-                                                    Background="#22C55E"/>
+                                        <!-- Stacked Signal Anatomy Gauge + Tinted Capacity Zones + Live Marker -->
+                                        <Grid x:Name="PrimaryGaugeHost" Height="12" SizeChanged="PrimaryGaugeHost_SizeChanged">
+                                            <Border CornerRadius="6"
+                                                    ClipToBounds="True"
+                                                    Background="{ui:ThemeResource ControlFillColorSecondaryBrush}">
+                                                <Grid>
+                                                    <Canvas x:Name="PrimaryGaugeZonesCanvas" IsHitTestVisible="False"/>
+                                                    <Border x:Name="PrimaryGaugeFillClip"
+                                                            CornerRadius="6"
+                                                            ClipToBounds="True"
+                                                            HorizontalAlignment="Left"
+                                                            Width="0">
+                                                        <StackPanel x:Name="PrimaryGaugeSegmentsPanel" Orientation="Horizontal"/>
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
                                             <Canvas x:Name="PrimaryGaugeTicksCanvas" IsHitTestVisible="False"/>
                                         </Grid>
 
                                         <!-- Scale Labels -->
-                                        <Canvas x:Name="PrimaryGaugeLabelsCanvas" Height="16" Margin="0,4,0,0" IsHitTestVisible="False"/>
+                                        <Canvas x:Name="PrimaryGaugeLabelsCanvas" Height="15" Margin="0,4,0,0" IsHitTestVisible="False"/>
+
+                                        <!-- Compact 3-Item Anatomy Dot Legend -->
+                                        <WrapPanel x:Name="PrimaryBandwidthLegendPanel" Orientation="Horizontal" Margin="0,6,0,0"/>
                                     </StackPanel>
 
                                     <ui:TextBlock x:Name="PrimaryBandwidthEmptyText"
@@ -459,6 +475,12 @@
                                                           Text="-- Gbps"
                                                           FontSize="18"
                                                           FontWeight="SemiBold"/>
+                                            <ui:TextBlock x:Name="ExternalBandwidthDscText"
+                                                          FontSize="11.5"
+                                                          Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
+                                                          Margin="8,0,0,0"
+                                                          VerticalAlignment="Center"
+                                                          Visibility="Collapsed"/>
                                             <ui:TextBlock x:Name="ExternalBandwidthDeltaText"
                                                           FontSize="12"
                                                           FontWeight="SemiBold"
@@ -471,22 +493,32 @@
                                                       Text=""
                                                       FontSize="11.5"
                                                       Foreground="{ui:ThemeResource TextFillColorSecondaryBrush}"
-                                                      Margin="0,1,0,8"/>
+                                                      Margin="0,1,0,9"/>
 
-                                        <!-- Gauge Bar + Ticks -->
-                                        <Grid x:Name="ExternalGaugeHost" Height="10" SizeChanged="ExternalGaugeHost_SizeChanged">
-                                            <Border CornerRadius="5"
-                                                    Background="{ui:ThemeResource ControlFillColorSecondaryBrush}"/>
-                                            <Border x:Name="ExternalGaugeFill"
-                                                    CornerRadius="5"
-                                                    HorizontalAlignment="Left"
-                                                    Width="0"
-                                                    Background="#22C55E"/>
+                                        <!-- Stacked Signal Anatomy Gauge + Tinted Capacity Zones + Live Marker -->
+                                        <Grid x:Name="ExternalGaugeHost" Height="12" SizeChanged="ExternalGaugeHost_SizeChanged">
+                                            <Border CornerRadius="6"
+                                                    ClipToBounds="True"
+                                                    Background="{ui:ThemeResource ControlFillColorSecondaryBrush}">
+                                                <Grid>
+                                                    <Canvas x:Name="ExternalGaugeZonesCanvas" IsHitTestVisible="False"/>
+                                                    <Border x:Name="ExternalGaugeFillClip"
+                                                            CornerRadius="6"
+                                                            ClipToBounds="True"
+                                                            HorizontalAlignment="Left"
+                                                            Width="0">
+                                                        <StackPanel x:Name="ExternalGaugeSegmentsPanel" Orientation="Horizontal"/>
+                                                    </Border>
+                                                </Grid>
+                                            </Border>
                                             <Canvas x:Name="ExternalGaugeTicksCanvas" IsHitTestVisible="False"/>
                                         </Grid>
 
                                         <!-- Scale Labels -->
-                                        <Canvas x:Name="ExternalGaugeLabelsCanvas" Height="16" Margin="0,4,0,0" IsHitTestVisible="False"/>
+                                        <Canvas x:Name="ExternalGaugeLabelsCanvas" Height="15" Margin="0,4,0,0" IsHitTestVisible="False"/>
+
+                                        <!-- Compact 3-Item Anatomy Dot Legend -->
+                                        <WrapPanel x:Name="ExternalBandwidthLegendPanel" Orientation="Horizontal" Margin="0,6,0,0"/>
                                     </StackPanel>
 
                                     <ui:TextBlock x:Name="ExternalBandwidthEmptyText"

@@ -22,9 +22,14 @@ public partial class MainWindow : FluentWindow
 
     private BandwidthEstimate? _primaryEstimate;
     private BandwidthEstimate? _externalEstimate;
+    private double? _primaryLiveGbps;
+    private double? _externalLiveGbps;
     private int _liveRefreshRate;
     private int _liveColorDepth;
     private string _liveColorFormat = "RGB";
+    private string _liveDynamicRange = "Full";
+    private bool _liveHdrEnabled;
+    private double _liveBlankingFactor;
     private (int Width, int Height) _liveResolution;
 
     private static readonly SolidColorBrush BrushGreen = CreateFrozenBrush(0x22, 0xC5, 0x5E);
@@ -33,6 +38,17 @@ public partial class MainWindow : FluentWindow
     private static readonly SolidColorBrush BrushRed = CreateFrozenBrush(0xEF, 0x44, 0x44);
     private static readonly SolidColorBrush BrushIndigo = CreateFrozenBrush(0x63, 0x66, 0xF1);
 
+    // Signal anatomy segment colors (consistent across all cards & themes)
+    private static readonly SolidColorBrush SegmentBaseBrush = CreateFrozenBrush(0x3B, 0x82, 0xF6);      // Fluent Blue
+    private static readonly SolidColorBrush SegmentColorBrush = CreateFrozenBrush(0xA8, 0x55, 0xF7);     // Vivid Violet
+    private static readonly SolidColorBrush SegmentOverheadBrush = CreateFrozenBrush(0xEA, 0xB3, 0x08);  // Warm Gold
+
+    // Subtle track capacity zone tints
+    private static readonly SolidColorBrush ZoneSafeBrush = CreateFrozenBrush(0x22, 0xC5, 0x5E, 0x1C);
+    private static readonly SolidColorBrush ZoneCautionBrush = CreateFrozenBrush(0xF5, 0x9E, 0x0B, 0x26);
+    private static readonly SolidColorBrush ZoneDscInfoBrush = CreateFrozenBrush(0x63, 0x66, 0xF1, 0x24);
+    private static readonly SolidColorBrush ZoneDangerBrush = CreateFrozenBrush(0xEF, 0x44, 0x44, 0x28);
+
     private static readonly SolidColorBrush BadgeBgGreen = CreateFrozenBrush(0x22, 0xC5, 0x5E, 0x26);
     private static readonly SolidColorBrush BadgeBgAmber = CreateFrozenBrush(0xF5, 0x9E, 0x0B, 0x26);
     private static readonly SolidColorBrush BadgeBgOrange = CreateFrozenBrush(0xF9, 0x73, 0x16, 0x26);
@@ -40,6 +56,8 @@ public partial class MainWindow : FluentWindow
     private static readonly SolidColorBrush BadgeBgIndigo = CreateFrozenBrush(0x63, 0x66, 0xF1, 0x26);
 
     private static readonly SolidColorBrush TickLineBrush = CreateFrozenBrush(0xFF, 0xFF, 0xFF, 0x88);
+    private static readonly SolidColorBrush LiveMarkerBrush = CreateFrozenBrush(0xFF, 0xFF, 0xFF, 0xE6);
+    private static readonly SolidColorBrush SegmentDividerBrush = CreateFrozenBrush(0x00, 0x00, 0x00, 0x45);
 
     private sealed class RefreshRateOption
     {
@@ -158,18 +176,33 @@ public partial class MainWindow : FluentWindow
         _settingsService.UpdateDisplayName(otherMode, otherTarget.Name);
         _settingsService.UpdateConnector(otherMode, otherTarget.Connector);
 
+        var telemetry = _displayService.GetActiveSignalTelemetry();
+        _liveHdrEnabled = telemetry.HdrEnabled;
+        _liveBlankingFactor = telemetry.BlankingFactor;
+        _settingsService.UpdateHdrEnabled(currentMode, telemetry.HdrEnabled);
+        if (telemetry.BlankingFactor >= 1.0)
+            _settingsService.UpdateBlankingFactor(currentMode, telemetry.BlankingFactor);
+
         if (_colorService.IsAvailable)
         {
-            var (bpc, format) = _colorService.GetCurrentColorInfo();
-            _liveColorDepth = bpc;
+            var (bpc, format, dynamicRange) = _colorService.GetCurrentColorInfo();
+            _liveColorDepth = bpc > 0 ? bpc : telemetry.BitsPerColorChannel;
             _liveColorFormat = format;
-            _settingsService.UpdateLastColorDepth(currentMode, bpc);
+            _liveDynamicRange = dynamicRange;
+            _settingsService.UpdateLastColorDepth(currentMode, _liveColorDepth);
             _settingsService.UpdateColorFormat(currentMode, format);
+            _settingsService.UpdateDynamicRange(currentMode, dynamicRange);
         }
         else
         {
-            _liveColorDepth = 0;
-            _liveColorFormat = "RGB";
+            _liveColorDepth = telemetry.BitsPerColorChannel;
+            _liveColorFormat = telemetry.ColorFormat;
+            _liveDynamicRange = "Full";
+            if (_liveColorDepth > 0)
+            {
+                _settingsService.UpdateLastColorDepth(currentMode, _liveColorDepth);
+                _settingsService.UpdateColorFormat(currentMode, _liveColorFormat);
+            }
         }
 
         // Update top live status strip
@@ -188,6 +221,7 @@ public partial class MainWindow : FluentWindow
             details.Add($"{_liveRefreshRate} Hz");
         if (_liveColorDepth > 0)
             details.Add($"{_liveColorDepth}-bit {_liveColorFormat}");
+        details.Add(_liveHdrEnabled ? "HDR" : "SDR");
         string activeConnLabel = BandwidthCalculator.GetConnectorShortLabel(_settingsService.GetConnector(currentMode));
         if (!string.IsNullOrEmpty(activeConnLabel))
             details.Add(activeConnLabel);
@@ -271,19 +305,19 @@ public partial class MainWindow : FluentWindow
     private void UpdateBandwidthMeters()
     {
         var currentMode = _displayService.GetCurrentMode();
-        _primaryEstimate = ComputeCardEstimate(DisplayMode.Primary, currentMode == DisplayMode.Primary, out double? primaryLiveGbps);
-        _externalEstimate = ComputeCardEstimate(DisplayMode.Secondary, currentMode == DisplayMode.Secondary, out double? externalLiveGbps);
+        _primaryEstimate = ComputeCardEstimate(DisplayMode.Primary, currentMode == DisplayMode.Primary, out _primaryLiveGbps);
+        _externalEstimate = ComputeCardEstimate(DisplayMode.Secondary, currentMode == DisplayMode.Secondary, out _externalLiveGbps);
 
         RenderCardBandwidth(
             DisplayMode.Primary,
             _primaryEstimate,
-            primaryLiveGbps,
+            _primaryLiveGbps,
             currentMode == DisplayMode.Primary);
 
         RenderCardBandwidth(
             DisplayMode.Secondary,
             _externalEstimate,
-            externalLiveGbps,
+            _externalLiveGbps,
             currentMode == DisplayMode.Secondary);
     }
 
@@ -302,6 +336,15 @@ public partial class MainWindow : FluentWindow
         string colorFormat = isActive && !string.IsNullOrEmpty(_liveColorFormat)
             ? _liveColorFormat
             : _settingsService.GetColorFormat(mode);
+        string dynamicRange = isActive && !string.IsNullOrEmpty(_liveDynamicRange)
+            ? _liveDynamicRange
+            : _settingsService.GetDynamicRange(mode);
+        bool? hdrEnabled = isActive
+            ? _liveHdrEnabled
+            : _settingsService.GetHdrEnabled(mode);
+        double blankingFactor = isActive && _liveBlankingFactor >= 1.0
+            ? _liveBlankingFactor
+            : _settingsService.GetBlankingFactor(mode);
 
         int selectedHz = _settingsService.GetPreferredHz(mode);
         int effectiveHz = ResolveEffectiveHz(mode, selectedHz, isActive);
@@ -312,11 +355,13 @@ public partial class MainWindow : FluentWindow
         if (isActive && _liveRefreshRate > 0)
         {
             int liveBpc = _liveColorDepth > 0 ? _liveColorDepth : effectiveBpc;
-            var liveEst = BandwidthCalculator.Calculate(w, h, _liveRefreshRate, liveBpc, colorFormat, connector);
+            var liveEst = BandwidthCalculator.Calculate(
+                w, h, _liveRefreshRate, liveBpc, colorFormat, connector, dynamicRange, hdrEnabled, blankingFactor);
             liveGbps = liveEst?.Gbps;
         }
 
-        return BandwidthCalculator.Calculate(w, h, effectiveHz, effectiveBpc, colorFormat, connector);
+        return BandwidthCalculator.Calculate(
+            w, h, effectiveHz, effectiveBpc, colorFormat, connector, dynamicRange, hdrEnabled, blankingFactor);
     }
 
     private int ResolveEffectiveHz(DisplayMode mode, int preferredHz, bool isActive)
@@ -364,8 +409,10 @@ public partial class MainWindow : FluentWindow
         var badgeText = isPrimary ? PrimaryBandwidthBadgeText : ExternalBandwidthBadgeText;
         var badgeIcon = isPrimary ? PrimaryBandwidthBadgeIcon : ExternalBandwidthBadgeIcon;
         var valueText = isPrimary ? PrimaryBandwidthValueText : ExternalBandwidthValueText;
+        var dscText = isPrimary ? PrimaryBandwidthDscText : ExternalBandwidthDscText;
         var deltaText = isPrimary ? PrimaryBandwidthDeltaText : ExternalBandwidthDeltaText;
         var summaryText = isPrimary ? PrimaryBandwidthSummaryText : ExternalBandwidthSummaryText;
+        var legendPanel = isPrimary ? PrimaryBandwidthLegendPanel : ExternalBandwidthLegendPanel;
 
         if (estimate == null)
         {
@@ -373,6 +420,7 @@ public partial class MainWindow : FluentWindow
             badge.Visibility = Visibility.Collapsed;
             badge.ToolTip = null;
             box.ToolTip = null;
+            legendPanel.Children.Clear();
             emptyText.Visibility = Visibility.Visible;
             return;
         }
@@ -393,10 +441,22 @@ public partial class MainWindow : FluentWindow
         valueText.Text = $"{estimate.Gbps:F1} Gbps";
         summaryText.Text = estimate.SummaryText;
 
-        // Show live delta on the active card when selected settings differ from current output
-        if (isActive && liveGbps.HasValue && liveGbps.Value > 0.1 && Math.Abs(estimate.Gbps - liveGbps.Value) >= 0.3)
+        // Compact DSC wire-rate callout when DSC compression is active
+        if (estimate.DscWireGbps.HasValue)
         {
-            double diffPct = (estimate.Gbps - liveGbps.Value) / liveGbps.Value * 100.0;
+            dscText.Text = $"~{estimate.DscWireGbps.Value:F1}G on wire (DSC)";
+            dscText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            dscText.Visibility = Visibility.Collapsed;
+        }
+
+        // Show live delta on the active card when selected settings differ from current output
+        bool showLiveDiff = isActive && liveGbps.HasValue && liveGbps.Value > 0.1 && Math.Abs(estimate.Gbps - liveGbps.Value) >= 0.3;
+        if (showLiveDiff)
+        {
+            double diffPct = (estimate.Gbps - liveGbps!.Value) / liveGbps.Value * 100.0;
             string sign = diffPct > 0 ? "+" : "";
             deltaText.Text = $"{sign}{diffPct:F0}% vs live";
             deltaText.Foreground = diffPct < 0 ? BrushGreen : BrushAmber;
@@ -407,32 +467,118 @@ public partial class MainWindow : FluentWindow
             deltaText.Visibility = Visibility.Collapsed;
         }
 
-        RenderGaugeBar(mode, estimate);
+        // Compact 3-item dot legend beneath the gauge
+        RenderLegend(legendPanel, estimate);
+
+        RenderGaugeBar(mode, estimate, showLiveDiff ? liveGbps : null);
     }
 
-    private void RenderGaugeBar(DisplayMode mode, BandwidthEstimate? estimate)
+    private void RenderLegend(WrapPanel legendPanel, BandwidthEstimate estimate)
+    {
+        legendPanel.Children.Clear();
+        legendPanel.Children.Add(CreateLegendChip(SegmentBaseBrush, estimate.BaseSegment));
+        if (estimate.ColorDepthSegment != null)
+        {
+            legendPanel.Children.Add(CreateLegendChip(SegmentColorBrush, estimate.ColorDepthSegment));
+        }
+        legendPanel.Children.Add(CreateLegendChip(SegmentOverheadBrush, estimate.OverheadSegment));
+    }
+
+    private StackPanel CreateLegendChip(SolidColorBrush dotBrush, BandwidthSegment segment)
+    {
+        var chip = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            Margin = new Thickness(0, 0, 12, 0),
+            Cursor = System.Windows.Input.Cursors.Help,
+            Background = System.Windows.Media.Brushes.Transparent
+        };
+        ToolTipService.SetInitialShowDelay(chip, 100);
+        ToolTipService.SetShowDuration(chip, 30000);
+        chip.ToolTip = BuildSegmentTooltip(segment, dotBrush);
+
+        chip.Children.Add(new Ellipse
+        {
+            Width = 7,
+            Height = 7,
+            Fill = dotBrush,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 1, 5, 0)
+        });
+
+        var text = new System.Windows.Controls.TextBlock
+        {
+            Text = segment.LegendText,
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        text.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, "TextFillColorSecondaryBrush");
+        chip.Children.Add(text);
+
+        return chip;
+    }
+
+    private void RenderGaugeBar(DisplayMode mode, BandwidthEstimate? estimate, double? liveComparisonGbps)
     {
         bool isPrimary = mode == DisplayMode.Primary;
         var host = isPrimary ? PrimaryGaugeHost : ExternalGaugeHost;
-        var fill = isPrimary ? PrimaryGaugeFill : ExternalGaugeFill;
+        var zonesCanvas = isPrimary ? PrimaryGaugeZonesCanvas : ExternalGaugeZonesCanvas;
+        var fillClip = isPrimary ? PrimaryGaugeFillClip : ExternalGaugeFillClip;
+        var segmentsPanel = isPrimary ? PrimaryGaugeSegmentsPanel : ExternalGaugeSegmentsPanel;
         var ticksCanvas = isPrimary ? PrimaryGaugeTicksCanvas : ExternalGaugeTicksCanvas;
         var labelsCanvas = isPrimary ? PrimaryGaugeLabelsCanvas : ExternalGaugeLabelsCanvas;
 
+        zonesCanvas.Children.Clear();
+        segmentsPanel.Children.Clear();
         ticksCanvas.Children.Clear();
         labelsCanvas.Children.Clear();
 
         double totalWidth = host.ActualWidth;
         if (estimate == null || totalWidth <= 10)
         {
-            fill.Width = 0;
+            fillClip.Width = 0;
             return;
         }
 
-        var (fgBrush, _) = GetSeverityBrushes(estimate.Severity);
-        fill.Background = fgBrush;
-        fill.Width = Math.Max(4, totalWidth * estimate.FillRatio);
+        // 1. Subtle tinted capacity zones on track behind the bar
+        foreach (var zone in estimate.TrackZones)
+        {
+            double x0 = totalWidth * zone.StartRatio;
+            double w = Math.Max(0, totalWidth * (zone.EndRatio - zone.StartRatio));
+            if (w <= 0.5) continue;
 
-        // Origin "0" label
+            var rect = new System.Windows.Shapes.Rectangle
+            {
+                Width = w,
+                Height = 12,
+                Fill = GetTrackZoneBrush(zone.Kind)
+            };
+            Canvas.SetLeft(rect, x0);
+            Canvas.SetTop(rect, 0);
+            zonesCanvas.Children.Add(rect);
+        }
+
+        // 2. Stacked 3-segment anatomy bar with per-segment hover tooltips
+        double fillWidth = Math.Max(6, totalWidth * estimate.FillRatio);
+        fillClip.Width = fillWidth;
+
+        double baseW = fillWidth * estimate.BaseSegment.ShareOfTotal;
+        double colorW = estimate.ColorDepthSegment != null
+            ? fillWidth * estimate.ColorDepthSegment.ShareOfTotal
+            : 0;
+        double overheadW = Math.Max(0, fillWidth - baseW - colorW);
+
+        segmentsPanel.Children.Add(CreateGaugeSegment(baseW, SegmentBaseBrush, estimate.BaseSegment, hasLeftDivider: false));
+        if (estimate.ColorDepthSegment != null && colorW > 0.5)
+        {
+            segmentsPanel.Children.Add(CreateGaugeSegment(colorW, SegmentColorBrush, estimate.ColorDepthSegment, hasLeftDivider: true));
+        }
+        if (overheadW > 0.5)
+        {
+            segmentsPanel.Children.Add(CreateGaugeSegment(overheadW, SegmentOverheadBrush, estimate.OverheadSegment, hasLeftDivider: true));
+        }
+
+        // 3. Threshold tick marks & scale labels
         var zeroLabel = CreateScaleLabel("0");
         Canvas.SetLeft(zeroLabel, 0);
         Canvas.SetTop(zeroLabel, 0);
@@ -449,7 +595,7 @@ public partial class MainWindow : FluentWindow
             var line = new System.Windows.Shapes.Rectangle
             {
                 Width = 1.5,
-                Height = 10,
+                Height = 12,
                 Fill = TickLineBrush
             };
             Canvas.SetLeft(line, x - 0.75);
@@ -469,6 +615,79 @@ public partial class MainWindow : FluentWindow
                 lastRight = left + labelW;
             }
         }
+
+        // 4. Live ghost hairline marker when previewing a different setting on the active display
+        if (liveComparisonGbps.HasValue && estimate.MaxScaleGbps > 0)
+        {
+            double liveRatio = Math.Clamp(liveComparisonGbps.Value / estimate.MaxScaleGbps, 0.02, 0.99);
+            double lx = totalWidth * liveRatio;
+
+            var liveLine = new System.Windows.Shapes.Rectangle
+            {
+                Width = 2,
+                Height = 16,
+                RadiusX = 1,
+                RadiusY = 1,
+                Fill = LiveMarkerBrush
+            };
+            Canvas.SetLeft(liveLine, lx - 1);
+            Canvas.SetTop(liveLine, -2);
+            ticksCanvas.Children.Add(liveLine);
+        }
+    }
+
+    private static Border CreateGaugeSegment(
+        double width,
+        SolidColorBrush fillBrush,
+        BandwidthSegment segment,
+        bool hasLeftDivider)
+    {
+        var border = new Border
+        {
+            Width = Math.Max(1, width),
+            Height = 12,
+            Background = fillBrush,
+            BorderBrush = hasLeftDivider ? SegmentDividerBrush : null,
+            BorderThickness = hasLeftDivider ? new Thickness(1, 0, 0, 0) : new Thickness(0),
+            Cursor = System.Windows.Input.Cursors.Help
+        };
+        ToolTipService.SetInitialShowDelay(border, 100);
+        ToolTipService.SetShowDuration(border, 30000);
+        border.ToolTip = BuildSegmentTooltip(segment, fillBrush);
+        return border;
+    }
+
+    private static SolidColorBrush GetTrackZoneBrush(TrackZoneKind kind) => kind switch
+    {
+        TrackZoneKind.Safe => ZoneSafeBrush,
+        TrackZoneKind.Caution => ZoneCautionBrush,
+        TrackZoneKind.DscInfo => ZoneDscInfoBrush,
+        TrackZoneKind.Danger => ZoneDangerBrush,
+        _ => ZoneSafeBrush
+    };
+
+    private static StackPanel BuildSegmentTooltip(BandwidthSegment segment, SolidColorBrush accentBrush)
+    {
+        var panel = new StackPanel { MaxWidth = 340 };
+
+        panel.Children.Add(new System.Windows.Controls.TextBlock
+        {
+            Text = segment.TooltipTitle,
+            FontWeight = FontWeights.SemiBold,
+            FontSize = 13,
+            Foreground = accentBrush,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 0, 0, 6)
+        });
+
+        panel.Children.Add(new System.Windows.Controls.TextBlock
+        {
+            Text = segment.TooltipBody,
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        return panel;
     }
 
     private static StackPanel BuildBandwidthTooltip(BandwidthEstimate estimate, SolidColorBrush accentBrush)
@@ -518,12 +737,18 @@ public partial class MainWindow : FluentWindow
 
     private void PrimaryGaugeHost_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        RenderGaugeBar(DisplayMode.Primary, _primaryEstimate);
+        bool showLive = _displayService.GetCurrentMode() == DisplayMode.Primary
+            && _primaryEstimate != null && _primaryLiveGbps.HasValue
+            && Math.Abs(_primaryEstimate.Gbps - _primaryLiveGbps.Value) >= 0.3;
+        RenderGaugeBar(DisplayMode.Primary, _primaryEstimate, showLive ? _primaryLiveGbps : null);
     }
 
     private void ExternalGaugeHost_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        RenderGaugeBar(DisplayMode.Secondary, _externalEstimate);
+        bool showLive = _displayService.GetCurrentMode() == DisplayMode.Secondary
+            && _externalEstimate != null && _externalLiveGbps.HasValue
+            && Math.Abs(_externalEstimate.Gbps - _externalLiveGbps.Value) >= 0.3;
+        RenderGaugeBar(DisplayMode.Secondary, _externalEstimate, showLive ? _externalLiveGbps : null);
     }
 
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
@@ -533,8 +758,7 @@ public partial class MainWindow : FluentWindow
         // Re-layout bandwidth gauge ticks & fill after DPI scale changes
         Dispatcher.BeginInvoke(() =>
         {
-            RenderGaugeBar(DisplayMode.Primary, _primaryEstimate);
-            RenderGaugeBar(DisplayMode.Secondary, _externalEstimate);
+            UpdateBandwidthMeters();
         });
     }
 
@@ -785,11 +1009,19 @@ public partial class MainWindow : FluentWindow
         try
         {
             var currentMode = _displayService.GetCurrentMode();
-            var liveDepths = _colorService.GetSupportedColorDepths();
+            var otherMode = currentMode == DisplayMode.Primary ? DisplayMode.Secondary : DisplayMode.Primary;
+            var (activeTarget, otherTarget) = _displayService.GetDisplayTargets();
 
+            var liveDepths = _colorService.GetSupportedColorDepths(null, activeTarget.MaxEdidColorDepthBpc);
             if (liveDepths.Count > 0)
             {
                 _settingsService.UpdateAvailableColorDepths(currentMode, liveDepths);
+            }
+
+            if (otherTarget.MaxEdidColorDepthBpc >= 8)
+            {
+                var otherEdidDepths = DisplayService.BuildColorDepthListFromMax(otherTarget.MaxEdidColorDepthBpc);
+                _settingsService.UpdateAvailableColorDepths(otherMode, otherEdidDepths);
             }
 
             bool primaryActive = currentMode == DisplayMode.Primary;
@@ -834,16 +1066,20 @@ public partial class MainWindow : FluentWindow
             new ColorDepthOption(0, "Auto")
         };
 
-        var depths = availableDepths.Count > 0
-            ? new List<int>(availableDepths)
-            : new List<int> { 12, 10, 8 };
+        var depths = availableDepths
+            .Where(b => b is 8 or 10 or 12)
+            .Distinct()
+            .OrderByDescending(b => b)
+            .ToList();
 
-        if (savedBpc > 0 && !depths.Contains(savedBpc))
+        // Only add selectable depths actually supported by the display (if unknown/disconnected,
+        // keep only Auto + valid saved depth so we never invent unsupported options)
+        if (depths.Count == 0 && savedBpc is 8 or 10 or 12)
         {
             depths.Add(savedBpc);
         }
 
-        foreach (int bpc in depths.Distinct().OrderByDescending(b => b))
+        foreach (int bpc in depths)
         {
             options.Add(new ColorDepthOption(bpc));
         }
@@ -854,7 +1090,9 @@ public partial class MainWindow : FluentWindow
         }
 
         combo.SelectedItem = options.FirstOrDefault(o => o.BitsPerChannel == savedBpc) ?? options[0];
-        combo.ToolTip = "Output color depth via NVIDIA driver. 10-bit is the sweet spot (smooth gradients, ~20% less HDMI bandwidth than 12-bit). Click the info icon above for visual examples.";
+        combo.ToolTip = depths.Count > 0
+            ? "Supported output color depths detected from monitor EDID & NVIDIA driver. 10-bit is the sweet spot. Click the info icon above for visual examples."
+            : "Switch to this display once to detect its supported color depths.";
     }
 
     private void ColorDepthGuide_Click(object sender, RoutedEventArgs e)

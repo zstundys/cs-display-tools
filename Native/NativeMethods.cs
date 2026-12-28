@@ -19,6 +19,8 @@ internal static class NativeMethods
     public const uint QDC_ONLY_ACTIVE_PATHS = 0x00000002;
     public const uint DISPLAYCONFIG_PATH_ACTIVE = 0x00000001;
     public const int DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME = 2;
+    public const int DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO = 9;
+    public const uint DISPLAYCONFIG_MODE_INFO_TYPE_TARGET = 2;
     public const uint DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL = 0x80000000;
 
     [DllImport("user32.dll")]
@@ -38,6 +40,9 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_TARGET_DEVICE_NAME requestPacket);
+
+    [DllImport("user32.dll")]
+    public static extern int DisplayConfigGetDeviceInfo(ref DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO requestPacket);
 
     [StructLayout(LayoutKind.Sequential)]
     public struct LUID
@@ -87,17 +92,40 @@ internal static class NativeMethods
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_2DREGION
+    {
+        public uint cx;
+        public uint cy;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_VIDEO_SIGNAL_INFO
+    {
+        public ulong pixelRate;
+        public DISPLAYCONFIG_RATIONAL hSyncFreq;
+        public DISPLAYCONFIG_RATIONAL vSyncFreq;
+        public DISPLAYCONFIG_2DREGION activeSize;
+        public DISPLAYCONFIG_2DREGION totalSize;
+        public uint videoStandard;
+        public uint scanLineOrdering;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
     public struct DISPLAYCONFIG_MODE_INFO
     {
         public uint infoType;
         public uint id;
         public LUID adapterId;
-        public ulong data0;
-        public ulong data1;
-        public ulong data2;
-        public ulong data3;
-        public ulong data4;
-        public ulong data5;
+        public DISPLAYCONFIG_VIDEO_SIGNAL_INFO targetSignalInfo; // 48 bytes (valid when infoType == TARGET)
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO
+    {
+        public DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        public uint value; // bit 0 = supported, bit 1 = enabled (HDR on)
+        public uint colorEncoding; // 0 = RGB, 1 = YCbCr444, 2 = YCbCr422, 3 = YCbCr420
+        public uint bitsPerColorChannel;
     }
 
     [StructLayout(LayoutKind.Sequential)]

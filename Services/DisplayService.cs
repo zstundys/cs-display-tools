@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using DisplayRefreshRate.Native;
+using Microsoft.Win32;
 
 namespace DisplayRefreshRate.Services;
 
@@ -166,7 +167,114 @@ public class DisplayService
         return GetTargetRefreshRate(deviceName, maxHzLimit);
     }
 
-    public sealed record DisplayTargetInfo(string Name, DisplayConnectorType Connector);
+    public sealed record DisplayTargetInfo(string Name, DisplayConnectorType Connector, int MaxEdidColorDepthBpc = 0);
+
+    public sealed record ActiveSignalTelemetry(
+        double PixelClockMHz,
+        double BlankingFactor,
+        int TotalWidth,
+        int TotalHeight,
+        bool HdrEnabled,
+        int BitsPerColorChannel,
+        string ColorFormat);
+
+    /// <summary>
+    /// Reads live hardware timing (pixel clock, total/active blanking ratio) and Windows HDR / color info
+    /// for the primary active display via Windows CCD API.
+    /// </summary>
+    public ActiveSignalTelemetry GetActiveSignalTelemetry()
+    {
+        try
+        {
+            if (NativeMethods.GetDisplayConfigBufferSizes(
+                    NativeMethods.QDC_ONLY_ACTIVE_PATHS,
+                    out uint pathCount,
+                    out uint modeCount) != 0 || pathCount == 0)
+            {
+                return new ActiveSignalTelemetry(0, 0, 0, 0, false, 0, "RGB");
+            }
+
+            var paths = new NativeMethods.DISPLAYCONFIG_PATH_INFO[pathCount];
+            var modes = new NativeMethods.DISPLAYCONFIG_MODE_INFO[modeCount];
+
+            if (NativeMethods.QueryDisplayConfig(
+                    NativeMethods.QDC_ONLY_ACTIVE_PATHS,
+                    ref pathCount,
+                    paths,
+                    ref modeCount,
+                    modes,
+                    IntPtr.Zero) != 0)
+            {
+                return new ActiveSignalTelemetry(0, 0, 0, 0, false, 0, "RGB");
+            }
+
+            var primaryPath = paths[0];
+            double pixelClockMHz = 0;
+            double blankingFactor = 0;
+            int totalW = 0;
+            int totalH = 0;
+
+            uint targetModeIdx = primaryPath.targetInfo.modeInfoIdx;
+            if (targetModeIdx < modeCount &&
+                modes[targetModeIdx].infoType == NativeMethods.DISPLAYCONFIG_MODE_INFO_TYPE_TARGET)
+            {
+                var sig = modes[targetModeIdx].targetSignalInfo;
+                if (sig.pixelRate > 0)
+                {
+                    pixelClockMHz = sig.pixelRate / 1_000_000.0;
+                }
+
+                if (sig.activeSize.cx > 0 && sig.activeSize.cy > 0 &&
+                    sig.totalSize.cx >= sig.activeSize.cx && sig.totalSize.cy >= sig.activeSize.cy)
+                {
+                    totalW = (int)sig.totalSize.cx;
+                    totalH = (int)sig.totalSize.cy;
+                    double ratio = (sig.totalSize.cx * (double)sig.totalSize.cy) /
+                                   (sig.activeSize.cx * (double)sig.activeSize.cy);
+                    if (ratio >= 1.0 && ratio <= 1.65)
+                    {
+                        blankingFactor = ratio;
+                    }
+                }
+            }
+
+            bool hdrEnabled = false;
+            int ccdBpc = 0;
+            string ccdFormat = "RGB";
+
+            var advColor = new NativeMethods.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO
+            {
+                header = new NativeMethods.DISPLAYCONFIG_DEVICE_INFO_HEADER
+                {
+                    type = NativeMethods.DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO,
+                    size = (uint)Marshal.SizeOf<NativeMethods.DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>(),
+                    adapterId = primaryPath.targetInfo.adapterId,
+                    id = primaryPath.targetInfo.id
+                }
+            };
+
+            if (NativeMethods.DisplayConfigGetDeviceInfo(ref advColor) == 0)
+            {
+                hdrEnabled = (advColor.value & 0x02) != 0;
+                ccdBpc = (int)advColor.bitsPerColorChannel;
+                ccdFormat = advColor.colorEncoding switch
+                {
+                    0 => "RGB",
+                    1 => "YCbCr 4:4:4",
+                    2 => "YCbCr 4:2:2",
+                    3 => "YCbCr 4:2:0",
+                    _ => "RGB"
+                };
+            }
+
+            return new ActiveSignalTelemetry(pixelClockMHz, blankingFactor, totalW, totalH, hdrEnabled, ccdBpc, ccdFormat);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"GetActiveSignalTelemetry error: {ex.Message}");
+            return new ActiveSignalTelemetry(0, 0, 0, 0, false, 0, "RGB");
+        }
+    }
 
     /// <summary>
     /// Queries connected monitor friendly names and connector types via the Windows CCD API.
@@ -257,7 +365,10 @@ public class DisplayService
                 if (string.IsNullOrEmpty(friendlyName))
                     continue;
 
-                var targetInfo = new DisplayTargetInfo(friendlyName, connector);
+                var targetInfo = new DisplayTargetInfo(
+                    friendlyName,
+                    connector,
+                    ReadEdidMaxColorDepth(request.monitorDevicePath));
                 if (info.IsActive)
                     activeTargets.Add(targetInfo);
                 else
@@ -294,6 +405,115 @@ public class DisplayService
         11 or 0x80000000 => DisplayConnectorType.Internal,    // DISPLAYPORT_EMBEDDED or INTERNAL
         _ => DisplayConnectorType.Unknown
     };
+
+    /// <summary>
+    /// Reads the monitor's EDID from the Windows Registry via its CCD monitorDevicePath
+    /// and extracts the maximum supported color bit depth (8, 10, or 12 bpc).
+    /// Returns 0 if the EDID cannot be read or does not declare a bit depth.
+    /// </summary>
+    private static int ReadEdidMaxColorDepth(string? monitorDevicePath)
+    {
+        if (string.IsNullOrWhiteSpace(monitorDevicePath))
+            return 0;
+
+        try
+        {
+            // monitorDevicePath format: \\?\DISPLAY#<HardwareId>#<InstanceId>#{guid}
+            var parts = monitorDevicePath.Split('#', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length < 3)
+                return 0;
+
+            string subKeyPath = $@"SYSTEM\CurrentControlSet\Enum\DISPLAY\{parts[1]}\{parts[2]}\Device Parameters";
+            using var key = Registry.LocalMachine.OpenSubKey(subKeyPath, writable: false);
+            if (key?.GetValue("EDID") is not byte[] edid || edid.Length < 128)
+                return 0;
+
+            return ParseEdidMaxColorDepth(edid);
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"ReadEdidMaxColorDepth error: {ex.Message}");
+            return 0;
+        }
+    }
+
+    private static int ParseEdidMaxColorDepth(byte[] edid)
+    {
+        int maxBpc = 0;
+
+        // 1. Base EDID 1.4+ Video Input Definition (byte 20):
+        //    Bit 7 = 1 (Digital), Bits 6..4 = Color Bit Depth
+        byte inputDef = edid[20];
+        if ((inputDef & 0x80) != 0)
+        {
+            int bpcCode = (inputDef >> 4) & 0x07;
+            int baseBpc = bpcCode switch
+            {
+                1 => 6,
+                2 => 8,
+                3 => 10,
+                4 => 12,
+                5 => 12, // 14-bit capped to standard 12-bit PC option
+                6 => 12, // 16-bit capped to standard 12-bit PC option
+                _ => 0
+            };
+            maxBpc = Math.Max(maxBpc, baseBpc);
+        }
+
+        // 2. CEA-861 Extension Blocks (128-byte blocks after base EDID) for HDMI Deep Color
+        for (int blockOffset = 128; blockOffset + 128 <= edid.Length; blockOffset += 128)
+        {
+            if (edid[blockOffset] != 0x02) // CEA-861 tag
+                continue;
+
+            int dtdOffset = edid[blockOffset + 2];
+            int dataEnd = Math.Min(blockOffset + dtdOffset, blockOffset + 128);
+            int pos = blockOffset + 4;
+
+            while (pos < dataEnd)
+            {
+                byte header = edid[pos];
+                int tag = (header >> 5) & 0x07;
+                int len = header & 0x1F;
+                if (pos + 1 + len > dataEnd)
+                    break;
+
+                if (tag == 3 && len >= 6) // Vendor-Specific Data Block
+                {
+                    // HDMI 1.4 VSDB IEEE OUI: 0x000C03 (little-endian: 03 0C 00)
+                    if (edid[pos + 1] == 0x03 && edid[pos + 2] == 0x0C && edid[pos + 3] == 0x00)
+                    {
+                        byte flags = edid[pos + 6];
+                        if ((flags & 0x20) != 0) maxBpc = Math.Max(maxBpc, 12);      // DC_36bit
+                        else if ((flags & 0x10) != 0) maxBpc = Math.Max(maxBpc, 10); // DC_30bit
+                    }
+                    // HDMI 2.0 HF-VSDB IEEE OUI: 0xC45DD8 (little-endian: D8 5D C4)
+                    else if (len >= 7 && edid[pos + 1] == 0xD8 && edid[pos + 2] == 0x5D && edid[pos + 3] == 0xC4)
+                    {
+                        byte dc420 = edid[pos + 7];
+                        if ((dc420 & 0x02) != 0) maxBpc = Math.Max(maxBpc, 12);      // DC_36bit_420
+                        else if ((dc420 & 0x01) != 0) maxBpc = Math.Max(maxBpc, 10); // DC_30bit_420
+                    }
+                }
+
+                pos += 1 + len;
+            }
+        }
+
+        return maxBpc;
+    }
+
+    /// <summary>
+    /// Converts a monitor's maximum EDID color depth into the list of selectable standard bit depths.
+    /// </summary>
+    public static List<int> BuildColorDepthListFromMax(int maxBpc)
+    {
+        if (maxBpc <= 0)
+            return new List<int>();
+
+        int[] standard = [12, 10, 8];
+        return standard.Where(b => b <= maxBpc).ToList();
+    }
 
     private static List<NativeMethods.DEVMODE> GetMatchingModes(string? deviceName, out NativeMethods.DEVMODE current)
     {

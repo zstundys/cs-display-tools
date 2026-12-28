@@ -212,14 +212,32 @@ public partial class App : System.Windows.Application
         _settingsService.UpdateDisplayName(otherMode, otherTarget.Name);
         _settingsService.UpdateConnector(otherMode, otherTarget.Connector);
 
+        var telemetry = _displayService.GetActiveSignalTelemetry();
+        _settingsService.UpdateHdrEnabled(targetMode, telemetry.HdrEnabled);
+        if (telemetry.BlankingFactor >= 1.0)
+            _settingsService.UpdateBlankingFactor(targetMode, telemetry.BlankingFactor);
+
         if (_colorService is { IsAvailable: true })
         {
-            var (currentBpc, colorFormat) = _colorService.GetCurrentColorInfo();
-            _settingsService.UpdateLastColorDepth(targetMode, currentBpc);
+            var (currentBpc, colorFormat, dynamicRange) = _colorService.GetCurrentColorInfo();
+            _settingsService.UpdateLastColorDepth(targetMode, currentBpc > 0 ? currentBpc : telemetry.BitsPerColorChannel);
             _settingsService.UpdateColorFormat(targetMode, colorFormat);
+            _settingsService.UpdateDynamicRange(targetMode, dynamicRange);
 
-            var colorDepths = _colorService.GetSupportedColorDepths();
+            var colorDepths = _colorService.GetSupportedColorDepths(null, activeTarget.MaxEdidColorDepthBpc);
             _settingsService.UpdateAvailableColorDepths(targetMode, colorDepths);
+        }
+        else if (telemetry.BitsPerColorChannel > 0)
+        {
+            _settingsService.UpdateLastColorDepth(targetMode, telemetry.BitsPerColorChannel);
+            _settingsService.UpdateColorFormat(targetMode, telemetry.ColorFormat);
+        }
+
+        // Also populate the standby display's supported color depths from its EDID if connected
+        if (otherTarget.MaxEdidColorDepthBpc >= 8)
+        {
+            var otherDepths = DisplayService.BuildColorDepthListFromMax(otherTarget.MaxEdidColorDepthBpc);
+            _settingsService.UpdateAvailableColorDepths(otherMode, otherDepths);
         }
     }
 
