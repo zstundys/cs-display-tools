@@ -1,8 +1,17 @@
 # DisplayRefreshRate
 
-A Windows system tray utility for managing display profiles — per-display refresh rates, NVIDIA color depth, live link bandwidth visualization, automatic audio switching, and keyboard/controller shortcuts.
+> **Have a dual-display PC setup — like a high-refresh desktop monitor at your desk and a 4K HDR TV across the room?**
+> Every time you switch screens, you want each display to keep its own preferred refresh rate, color depth, and audio output:
+> - **Desktop Mode:** full refresh rate (e.g. `360 Hz`) with audio automatically routed to your **desktop speakers**.
+> - **TV Mode:** switch video to the **4K HDR TV**, route audio to **TV / HDMI**, and cap refresh rate & bit depth (e.g. `120 Hz · 10-bit`) so you stay comfortably within HDMI bandwidth and avoid 4K HDR audio dropouts.
+>
+> **DisplayRefreshRate** lives in your Windows system tray and switches **display + refresh rate + color depth + audio** with a single keyboard or controller shortcut — with a live bandwidth gauge so you can see exactly what your signal is using.
 
-![Screenshot](screens/demo.png)
+![Desktop Mode to TV Mode switching overview](screens/overview.jpg)
+
+## Interface
+
+![DisplayRefreshRate Settings UI](screens/demo.png)
 
 ## Features
 
