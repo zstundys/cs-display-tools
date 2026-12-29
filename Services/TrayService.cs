@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using H.NotifyIcon;
@@ -54,19 +55,35 @@ public class TrayService : IDisposable
     }
 
     #region Startup Management
-    
+
     private const string StartupRegistryKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+    private const string StartupApprovedRegistryKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
     private const string AppName = "DisplayRefreshRate";
+    private static readonly byte[] StartupApprovedEnabledValue = [0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
     /// <summary>
-    /// Returns true if the app is set to run on Windows startup.
+    /// Returns true if the app is registered to run on Windows startup,
+    /// points to an existing executable, and has not been disabled in Windows Startup Apps.
     /// </summary>
     public static bool IsRunOnStartupEnabled()
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(StartupRegistryKey, false);
-            return key?.GetValue(AppName) != null;
+            using var runKey = Registry.CurrentUser.OpenSubKey(StartupRegistryKey, false);
+            if (runKey?.GetValue(AppName) is not string command || string.IsNullOrWhiteSpace(command))
+                return false;
+
+            string? registeredPath = ExtractExecutablePath(command);
+            if (string.IsNullOrEmpty(registeredPath) || !File.Exists(registeredPath))
+                return false;
+
+            // Windows Task Manager / Startup Apps stores disabled overrides in StartupApproved\Run.
+            // Byte 0 is even (e.g. 0x02, 0x06) when enabled and odd (e.g. 0x03, 0x07) when disabled.
+            using var approvedKey = Registry.CurrentUser.OpenSubKey(StartupApprovedRegistryKey, false);
+            if (approvedKey?.GetValue(AppName) is byte[] state && state.Length > 0 && (state[0] & 1) != 0)
+                return false;
+
+            return true;
         }
         catch
         {
@@ -75,32 +92,58 @@ public class TrayService : IDisposable
     }
 
     /// <summary>
-    /// Enables or disables running on Windows startup.
+    /// Enables or disables running on Windows startup, keeping Windows StartupApproved state in sync.
     /// </summary>
     public static void SetRunOnStartup(bool enable)
     {
         try
         {
-            using var key = Registry.CurrentUser.OpenSubKey(StartupRegistryKey, true);
-            if (key == null) return;
+            using var runKey = Registry.CurrentUser.OpenSubKey(StartupRegistryKey, true);
+            if (runKey == null) return;
 
             if (enable)
             {
                 string exePath = Environment.ProcessPath ?? "";
                 if (!string.IsNullOrEmpty(exePath))
                 {
-                    key.SetValue(AppName, $"\"{exePath}\"");
+                    runKey.SetValue(AppName, $"\"{exePath}\"");
+
+                    // Clear any Windows Task Manager / Startup Apps disabled override so the app actually launches on boot
+                    using var approvedKey = Registry.CurrentUser.CreateSubKey(StartupApprovedRegistryKey, true);
+                    approvedKey?.SetValue(AppName, StartupApprovedEnabledValue, RegistryValueKind.Binary);
                 }
             }
             else
             {
-                key.DeleteValue(AppName, false);
+                runKey.DeleteValue(AppName, false);
+
+                using var approvedKey = Registry.CurrentUser.OpenSubKey(StartupApprovedRegistryKey, true);
+                approvedKey?.DeleteValue(AppName, false);
             }
         }
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"SetRunOnStartup error: {ex.Message}");
         }
+    }
+
+    private static string? ExtractExecutablePath(string command)
+    {
+        string trimmed = command.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+            return null;
+
+        if (trimmed[0] == '"')
+        {
+            int closingQuote = trimmed.IndexOf('"', 1);
+            return closingQuote > 1 ? trimmed.Substring(1, closingQuote - 1) : trimmed.Trim('"');
+        }
+
+        if (File.Exists(trimmed))
+            return trimmed;
+
+        int firstSpace = trimmed.IndexOf(' ');
+        return firstSpace > 0 ? trimmed.Substring(0, firstSpace) : trimmed;
     }
 
     #endregion

@@ -19,6 +19,7 @@ public partial class MainWindow : FluentWindow
     private bool _isLoadingDevices;
     private bool _isLoadingRefreshRates;
     private bool _isLoadingColorDepths;
+    private bool _isLoadingSettings;
 
     private BandwidthEstimate? _primaryEstimate;
     private BandwidthEstimate? _externalEstimate;
@@ -150,8 +151,16 @@ public partial class MainWindow : FluentWindow
 
     private void LoadSettings()
     {
-        StartupToggle.IsChecked = TrayService.IsRunOnStartupEnabled();
-        UpdateShortcutButtons();
+        _isLoadingSettings = true;
+        try
+        {
+            StartupToggle.IsChecked = TrayService.IsRunOnStartupEnabled();
+            UpdateShortcutButtons();
+        }
+        finally
+        {
+            _isLoadingSettings = false;
+        }
     }
 
     private void UpdateShortcutButtons()
@@ -1160,6 +1169,7 @@ public partial class MainWindow : FluentWindow
 
     private void StartupToggle_Toggled(object sender, RoutedEventArgs e)
     {
+        if (_isLoadingSettings) return;
         TrayService.SetRunOnStartup(StartupToggle.IsChecked == true);
     }
 
